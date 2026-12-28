@@ -205,6 +205,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     view.updateMatrixWorld()
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse))
     visible.clear()
+    building.lift?.reflect(renderer,weather,view.position,()=>{dirty=true})
     renderer.info.reset()
     renderer.clear(true,true,true)
     const inside=walk.inside()
@@ -309,6 +310,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   let previous=performance.now(),force=false
   window.addEventListener('resize',resize)
   canvas.addEventListener('webglcontextrestored',()=>{
+    building.lift?.invalidate()
     for(const room of rooms){
       renderer.shadowMap.needsUpdate=true
       renderer.render(room.scene,room.local)
