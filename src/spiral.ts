@@ -195,6 +195,8 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   function render(){
     locate()
     view.copy(camera)
+    view.fov+=(camera.aspect<.9?4:7)*walk.opening()
+    view.updateProjectionMatrix()
     // Lean over the rail when looking down into the void. Feet remain on the
     // ramp and the eye stays above the solid cap, clear of the 1.07 m edge.
     const r=radius(camera.position)
@@ -359,7 +361,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   requestAnimationFrame(draw)
   // Reproducible camera positions and whole-frame counters for the comparison run.
   if(new URLSearchParams(location.search).has('mesures')){
-    Object.assign(window,{spirale:{camera,walk,rooms,ramp,building,visible,render,
+    Object.assign(window,{spirale:{camera,view,walk,rooms,ramp,building,visible,render,
       measure(value:boolean){force=value},
       stats:()=>({calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,rooms:[...visible].map(r=>r.b.name),works:ramp.drawn,textures:renderer.info.memory.textures})}})
   }

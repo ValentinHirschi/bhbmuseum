@@ -5,7 +5,7 @@ import type {rotunda} from './rotunda'
 import {angle, bays, end, eye, height, inner, outer, pitch, polar, radius, sill, tangent, wrap, type Bay} from './spiralPlan'
 import {jamb,deck} from './elevator'
 
-const V=T.Vector3, pi=Math.PI, {clamp,lerp,smoothstep}=T.MathUtils
+const V=T.Vector3, pi=Math.PI, {clamp,degToRad,lerp,smoothstep}=T.MathUtils
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
 const lane=(inner+outer)/2, minimum=inner+.61, maximum=outer-.29
 const shaft={minX:-1.37,maxX:1.37,minZ:-1.27,maxZ:1.27}
@@ -329,6 +329,17 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     controls.reset()
     stop()
   }
+  // The first picture: across the plaza, the foot of the ramp and its works on the right, the
+  // turns rising to the skylight. The lift stands to the left of it. Metres, then degrees.
+  function arrival(){
+    if(camera.aspect<.9)return lift?[-3,6.8,-42,21]:[2,7.1,-20,23]
+    return lift?[2.4,7.1,-15,26]:[4.8,6,-6,25]
+  }
+  /** The view opens wider at the entrance and narrows with the first steps. */
+  function opening(){
+    const [x,z]=arrival()
+    return a<0?1-smoothstep(Math.hypot(p.x-x,p.z-z),.3,5):0
+  }
   function shortcut(b?:Bay){
     reset()
     if(b){
@@ -337,9 +348,9 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
       camera.lookAt(b.world(new V(0,1.35,0)))
     }else{
       a=-1
-      const portrait=camera.aspect<.9
-      p.set(portrait?9.62:9.64,eye,portrait?4.45:3.9)
-      camera.rotation.set(portrait?.225:.212,portrait?.20:.257,0,'YXZ')
+      const [x,z,yaw,tilt]=arrival()
+      p.set(x,eye,z)
+      camera.rotation.set(degToRad(tilt),degToRad(yaw),0,'YXZ')
     }
     controls.sync()
   }
@@ -358,7 +369,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     camera.rotation.set(tilt,yaw,0,'YXZ')
     controls.sync()
   }
-  return {controls,update,climb,leave,rampTo,visit,groundTo,enter,floor,shortcut,board,ride,atDoor,inside,landing,position,
+  return {controls,update,climb,leave,rampTo,visit,groundTo,enter,floor,shortcut,board,ride,atDoor,inside,landing,position,opening,
     get a(){return a},get riding(){return riding},get locked(){return locked},get car(){return car},
     get moving(){return !!animation||controls.moving()}}
 }

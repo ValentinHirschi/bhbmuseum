@@ -17,16 +17,22 @@ try {
   const check=async condition=>page.waitForFunction(condition,null,{timeout:4000})
   // Look at a work from further down the ramp. Returns where it is on the screen.
   const aim=i=>page.evaluate(i=>{
-    const {ramp,walk,camera}=spirale,{a,y}=ramp.places[i],b=a-.3
-    const q=camera.position.clone().set(12.25*Math.cos(a),y,-12.25*Math.sin(a))
+    const {ramp,walk,view}=spirale,{a,y}=ramp.places[i],b=a-.3
+    const q=view.position.clone().set(12.25*Math.cos(a),y,-12.25*Math.sin(a))
     walk.position(b,9.6,Math.atan2(9.6*Math.cos(b)-q.x,-9.6*Math.sin(b)-q.z),-.05)
     spirale.render()
-    q.project(camera)
+    q.project(view)
     return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2]
   },i)
+  // The foot of the ramp must be in sight from the entrance.
+  const foot=()=>page.evaluate(()=>{
+    spirale.render()
+    const q=spirale.view.position.clone().set(10.8,.03,-1.2).project(spirale.view)
+    return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2]
+  })
   await load(0)
   // A real floor pick from the entrance should curve onto the rising deck.
-  await page.mouse.click(804,626)
+  await page.mouse.click(...await foot())
   await check(()=>spirale.walk.a>0)
   console.log('ok floor pick')
   await page.click('#home')
@@ -167,7 +173,7 @@ try {
   console.log('ok lift')
   await page.setViewportSize({width:390,height:844})
   await page.tap('#home')
-  await page.touchscreen.tap(270,605)
+  await page.touchscreen.tap(...await foot())
   await check(()=>spirale.walk.a>0)
   await page.touchscreen.tap(...await aim(1))
   await check(()=>!document.getElementById('focus').hidden)
