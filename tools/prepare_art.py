@@ -9,11 +9,17 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageOps
 from scipy.ndimage import gaussian_filter
+from scipy.interpolate import RBFInterpolator
 
 root = Path(__file__).resolve().parents[1]
 source = root / ".local/art"
 destination = root / "public/collection"
 destination.mkdir(parents=True, exist_ok=True)
+
+
+def paper(tone, work, size):
+    grain = gaussian_filter(np.random.default_rng(work["id"]).normal(0, 1, (size, size)), .8)
+    return Image.fromarray(np.clip(tone + 3 * grain[..., None], 0, 255).round().astype(np.uint8))
 
 
 def mat(image, work, side, size=900):
@@ -50,8 +56,7 @@ def mat(image, work, side, size=900):
     Y, X = np.mgrid[:size, :size].astype(float)
     soft = basis(np.clip(X - left, 0, w - 1), np.clip(Y - top, 0, h - 1)) @ fit
     soft = gaussian_filter(soft, (10, 10, 0), mode="nearest")
-    grain = gaussian_filter(np.random.default_rng(work["id"]).normal(0, 1, (size, size)), .8)
-    return Image.fromarray(np.clip(soft + 3 * grain[..., None], 0, 255).round().astype(np.uint8))
+    return paper(soft, work, size)
 
 
 # Fenêtres du Jardin en % des photos (gauche, haut, droite, bas).
@@ -99,10 +104,107 @@ relit = {"2026-200", "2026-201", "2026-202", "2026-203", "2026-204", "2026-205"}
 rag = np.array([229, 225, 215.])
 
 
-# Le long de la rampe, dans l'ordre de src/ramp-arrangement.json. Même principe que la salle 2 ;
-# sans entrée ici, la photo entière est exposée à la hauteur habituelle.
-ramp_windows = {}
+# Rampe, dans l'ordre de src/ramp-arrangement.json. Pour les sept formats connus,
+# les hauteurs tiennent compte du même agrandissement de 5 %.
+ramp_windows = {
+    # Mer
+    "2026-176": ((9.38, 8.99, 94.38, 74.96), .714),
+    "2026-107": (((6.48, 2.91), (6.95, 97.55), (94.06, 96.74), (94.3, 1.86)), .59325),
+    "2026-106": (((6.45, 2.95), (6.33, 91.54), (94.53, 89.47), (93.2, 1.53)), .59325),
+    "2026-108": (((4.3, 5.64), (3.67, 95.25), (91.52, 95.14), (91.09, 5.52)), .59325),
+    "2026-014": (((6.58, 6.64), (7.11, 95.31), (93.77, 94.14), (91.57, 5.39)), .75),
+    "2026-015": (((1.22, 1.05), (0.25, 99.22), (98.88, 99.18), (97.66, 1.56)), .96075),
+    # Bleus
+    "2026-086": (((0.59, 4.13), (0.62, 98.02), (98.05, 97.03), (97.46, 2.97)), .57225),
+    "2026-019": ((5.17, 4.57, 93.78, 92.46), .91875),
+    "2026-018": (((4.99, 5.23), (3.51, 93.44), (92.63, 94.92), (94.28, 5.9)), 1.0815),
+    "2026-122": (((3.6, 7.01), (3.49, 94.23), (97.64, 95.14), (96.85, 5.2)), .737),
+    "2026-129": (((5.64, 3.87), (5.64, 97.68), (96.75, 95.88), (96.07, 5.67)), .85),
+    "2026-099": ((0, 0, 100, 100), .84),
+    # Rythmes
+    "2026-231": (((0.17, 0.62), (0, 99.3), (100, 98.52), (98.75, 0)), .88),
+    "2026-259": (((0.31, 2.35), (0.62, 95.29), (99.69, 95.39), (99.14, 4.12)), .78),
+    "2026-258": (((0, 1.29), (0, 99.8), (100, 100), (100, 2.49)), .807),
+    "2026-273": (((1.77, 9.69), (3.07, 90.23), (100, 88.67), (97.05, 8.28)), .92),
+    "2026-010": (((3.2, 3.67), (2.26, 96.56), (98.31, 99.69), (98.4, 2.03)), 1.03),
+    "2026-008": (((0.94, 2.28), (0.94, 100), (99.53, 100), (98.91, 0.8)), .78),
+    # Couleurs
+    "2026-023": (((1.15, 9.69), (3.46, 90.31), (99.54, 88.98), (98.73, 8.91)), 1.062),
+    "2026-022": (((0.35, 2.42), (0.23, 82.11), (97.33, 82.5), (96.28, 1.64)), 1.056),
+    "2026-305": (((1.21, 2.27), (2.42, 85.23), (99.56, 83.28), (96.37, 1.09)), 1.058),
+    "2026-302": (((2.63, 4.3), (0, 86.56), (97.15, 86.88), (95.94, 4.22)), 1.046),
+    "2026-198": (((3.83, 1.96), (4.06, 98.98), (97.27, 98.12), (97.27, 1.41)), .82),
+    "2026-071": (((2.27, 3.51), (2.5, 100), (98.67, 100), (97.58, 1.43)), .88),
+    # Nuit
+    "2026-117": (((4.84, 8.28), (5.55, 93.98), (82.5, 92.9), (83.12, 8.28)), .829),
+    "2026-115": (((8.2, 4.16), (8.59, 96.86), (95.63, 97.57), (95.63, 4.06)), .821),
+    "2026-284": (((2.24, 2.42), (3.23, 98.05), (94.45, 98.44), (94.29, 0.78)), .899),
+    "2026-276": (((2.73, 4.36), (2.19, 95), (95.78, 98.46), (95.55, 4.62)), .707),
+    "2026-101": (((7.89, 6.42), (6.25, 92.11), (93.44, 92.52), (92.97, 6.1)), 1.002),
+    "2026-195": (((0.39, 2.28), (1.56, 98.55), (98.83, 98.24), (97.66, 0.1)), .855),
+    # Visages
+    "2026-068": ((0, 0.08, 99.84, 99.84), .975),
+    "2026-075": (((3.83, 3.63), (2.66, 96.29), (97.19, 97.79), (96.48, 1.82)), .86),
+    "2026-255": ((0, 0, 100, 100), .676),
+    "2026-222": (((10, 7.9), (9.06, 91.86), (90.7, 93.15), (91.72, 7.82)), .754),
+    "2026-435": ((0, 0, 99.66, 100), .922),
+    "2026-228": (((13.67, 10), (14.24, 86.56), (84.89, 86.48), (85.18, 9.84)), .716),
+    # Envol
+    "2026-039": (((2.34, 7.5), (2.67, 98.83), (96.74, 99.14), (96.41, 6.88)), .937),
+    "2026-137": ((1.63, 0.93, 98.37, 95.79), .735),
+    "2026-295": (((0.25, 0), (0.08, 100), (99.43, 100), (99.01, 0)), .845),
+    "2026-293": ((0, 0, 99.76, 100), .85),
+    "2026-407": ((0, 0.13, 100, 100), .72975),
+    "2026-406": ((0.28, 0, 100, 100), 1.3125),
+}
 ramp = [code for suite in json.loads((root / "src/ramp-arrangement.json").read_text()) for code in suite["works"]]
+
+
+# Ces images vont jusqu'au bord. Aucune référence de blanc sur laquelle se régler.
+full_bleed = {
+    "2026-122", "2026-129", "2026-099", "2026-195", "2026-068", "2026-255",
+    "2026-435", "2026-137", "2026-295", "2026-293", "2026-407", "2026-406",
+}
+
+
+def ramp_light(image, code):
+    """Mesurer la lumière sur le papier nu, même quand il ne reste que quelques mm."""
+    sheet = np.asarray(image)
+    h, w = sheet.shape[:2]
+    # De fines bandes de papier. Exclure les côtés ou les portions que l'encre atteint.
+    n = 48
+    t = (np.arange(n) + .5) / n
+    across = sheet.transpose(1, 0, 2)
+    samples = []
+    for edge, strip in enumerate((sheet, sheet[::-1], across, across[::-1])):
+        step = max(1, round(strip.shape[0] * .002))
+        # Métamorphose : éviter le filet vertical de la plaque.
+        start = 6 * step if code == "2026-231" and edge == 3 else step
+        band = strip[start:start + 2 * step]
+        samples.extend(np.median(block, axis=(0, 1)) for block in np.array_split(band, n, axis=1))
+    bare = np.ones((4, n), bool)
+    if code == "2026-086":
+        bare[2] = (t < .21) | (t > .8)
+    elif code == "2026-259":
+        bare[2] = False
+    elif code == "2026-258":
+        bare[2:] = False
+    elif code == "2026-071":
+        bare[1] = (t < .22) | (t > .75)
+
+    # Surface lisse de faible courbure, ramenée au même papier que « Tu, Mio ».
+    low, high = np.zeros(n), np.ones(n)
+    points = np.column_stack((np.r_[t, t, low, high], np.r_[low, high, t, t]))
+    mask = bare.ravel()
+    light = RBFInterpolator(points[mask], np.array(samples)[mask], smoothing=.004)
+    y, x = np.mgrid[0:1:81j, 0:1:81j]
+    field = light(np.column_stack((x.ravel(), y.ravel()))).reshape(*x.shape, 3)
+    result = np.empty_like(sheet)
+    for channel in range(3):
+        plane = Image.fromarray(field[:, :, channel].astype(np.float32)).resize((w, h), Image.Resampling.BILINEAR)
+        gain = np.float32(rag[channel]) / np.asarray(plane)
+        result[:, :, channel] = np.clip(sheet[:, :, channel] * gain, 0, 255).round()
+    return Image.fromarray(result)
 
 
 def relight(image):
@@ -122,13 +224,31 @@ def photo(code):
         return ImageOps.exif_transpose(original).convert("RGB")
 
 
-def crop(image, window):
+def crop(image, window, ratio=None):
     if len(window) == 4 and not isinstance(window[0], tuple):
-        return image.crop(tuple(round(n * image.size[i % 2] / 100) for i, n in enumerate(window)))
+        if ratio is None:
+            return image.crop(tuple(round(n * image.size[i % 2] / 100) for i, n in enumerate(window)))
+        left, top, right, bottom = window
+        window = ((left, top), (left, bottom), (right, bottom), (right, top))
     corners = [(x * image.width / 100, y * image.height / 100) for x, y in window]
     (a, b), (c, d), (e, f), (g, h) = corners
-    size = round((e - c + g - a) / 2), round((d - b + f - h) / 2)
+    height = round((d - b + f - h) / 2)
+    size = (round(height * ratio) if ratio else round((e - c + g - a) / 2)), height
     return image.transform(size, Image.Transform.QUAD, [n for point in corners for n in point], Image.Resampling.BICUBIC)
+
+
+def ramp_print(image, work, record):
+    code = work["code"]
+    window, height = ramp_windows[code]
+    # Une seule interpolation pour la perspective et les proportions réelles du support.
+    ratio = record["width"] / record["height"] if record else None
+    image = crop(image, window, ratio)
+    if record:
+        for key in ("year", "kind", "medium", "support", "detail", "dimensions"):
+            work[key] = record[key]
+    work["height"] = height
+    work["width"] = round(height * (ratio or image.width / image.height), 3)
+    return image if code in full_bleed else ramp_light(image, code)
 
 
 def catalogue_works(codes):
@@ -141,24 +261,28 @@ def catalogue_works(codes):
 
 
 for selection in sys.argv[1:] or ("works", "garden", "music", "jewel", "ramp"):
-    windows = {"garden": garden_windows, "works": sculpture_windows,
-               "ramp": {code: ramp_windows.get(code, ((0, 0, 100, 100), .9)) for code in ramp}}.get(selection)
+    windows = {"garden": garden_windows, "works": sculpture_windows, "ramp": ramp}.get(selection)
     works = catalogue_works(windows) if windows else json.loads((source / f"{selection}.json").read_text())
+    if selection == "ramp":
+        records = {item["code"]: item for item in json.loads((source / "works.json").read_text())}
     for work in works:
-        file = work["code"] + ".webp"
+        code = work["code"]
+        file = code + ".webp"
         ready = source / file
-        path = ready if ready.exists() else source / (work["code"] + ".src")
-        if windows:
-            path = root / ".local/catalogue/mini" / (work["code"] + ".jpg")
+        path = ready if ready.exists() else source / (code + ".src")
+        if windows and not (selection == "ramp" and ready.exists()):
+            path = root / ".local/catalogue/mini" / (code + ".jpg")
         with Image.open(path) as original:
             image = ImageOps.exif_transpose(original).convert("RGB")
             full = image
             if selection == "garden":
-                image = crop(image, garden_windows[work["code"]])
+                image = crop(image, garden_windows[code])
+            elif selection == "ramp":
+                image = full = ramp_print(image, work, records.get(code))
             elif windows:
-                window, work["height"] = windows[work["code"]]
+                window, work["height"] = windows[code]
                 image = crop(image, window)
-                if work["code"] in relit:
+                if code in relit:
                     image = relight(image)
                 work["width"] = round(work["height"] * image.width / image.height, 3)
             work["ratio"] = round(image.width / image.height, 6)
@@ -169,13 +293,15 @@ for selection in sys.argv[1:] or ("works", "garden", "music", "jewel", "ramp"):
                 work["matSize"] = side
             else:
                 side = None
-            if side:
-                other = paper_from.get(work["code"])
+            if selection == "ramp":
+                paper(rag, work, 512).save(destination / f"mat-{file}", method=6, quality=92)
+            elif side:
+                other = paper_from.get(code)
                 sheet = crop(photo(other), windows[other][0]) if other else image
                 shape = dict(work, ratio=sheet.width / sheet.height) if other else work
                 mat(sheet, shape, side).save(destination / f"mat-{file}", method=6, quality=92)
             # La visionneuse reçoit la plus grande image disponible.
-            if path == ready:
+            if path == ready and selection != "ramp":
                 (destination / file).write_bytes(ready.read_bytes())
             else:
                 full.save(destination / file, method=6, quality=94 if windows else 88)
