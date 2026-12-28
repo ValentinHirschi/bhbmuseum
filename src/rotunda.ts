@@ -153,6 +153,8 @@ export function masonry(withLift:boolean){
   const wall=new Strips(), floor=new Strips(), ground=new Strips(), reveals=new Strips()
   const ramp=new Strips(), bars=new Strips()
   const openings:{level:number,corners:number[][]}[]=[], charts:number[][]=[]
+  // The stone runs on from the ramp into each opening: the bake joins their light.
+  const sills:{chart:number[],a:number,width:number,depth:number}[]=[]
   // Charts for the small flat faces, packed on shelves.
   let shelf:{x:number,y:number}={...small}
   function chart(w:number,h:number):[number,number][]{
@@ -187,6 +189,12 @@ export function masonry(withLift:boolean){
     const k=Math.round(mid/pi), bay=bays[k-1]
     const crossing=withLift && !!bay && Math.abs(mid-k*pi)<join
     const gap=k>0 && k<count && Math.abs(mid-k*pi)<half(k)
+    // The shadow gap borrows the light of the floor next to it: the floor that runs under
+    // the wall, the back of the recess and the underside of the plaster.
+    const hollow=(t:number):[number,number]=>{
+      const [x,y]=mid<0?flat(t,outer-.1):[column('floor',t),rows.floor[0]+floorRow(outer-.1)]
+      return [deep+x,y]
+    }
     const texel=(chart:Chart)=>(t:number,row:number):[number,number]=>[column(chart,t,mid),rows[chart][0]+row]
     if(mid>=0){
       // Where a bridge arrives there is no guard to darken the edge of the floor.
@@ -215,17 +223,18 @@ export function masonry(withLift:boolean){
       return profile([f0,...[.1,.5,.9].filter(f=>f>f0+.01),1].map(f=>[outer,h+f*H,wallRow(f)]))
     },texel('wall'))
     if(gap)continue
-    // The shadow gap borrows the light of the floor next to it: the floor that runs under
-    // the wall, the back of the recess and the underside of the plaster.
-    const hollow=(t:number):[number,number]=>{
-      const [x,y]=mid<0?flat(t,outer-.1):[column('floor',t),rows.floor[0]+floorRow(outer-.1)]
-      return [deep+x,y]
-    }
     ;(mid<0?ground:floor).sweep(a,b,t=>profile([[outer,height(t),0],[outer+recess,height(t),0]]),hollow,mid<0?undefined:slope)
     wall.sweep(a,b,t=>{
       const h=height(t)
       return profile([[outer+recess,h,0],[outer+recess,h+gapHeight,0],[outer,h+gapHeight,0]])
     },hollow)
+    // It stops at both ends of the wall and at each jamb.
+    const beside=(t:number)=>k>0 && k<count && Math.abs(Math.abs(t-k*pi)-half(k))<1e-9
+    for(const [t,side] of [[a,1],[b,-1]])if(t===stations[0]||t===stations[stations.length-1]||beside(t)){
+      const h=height(t), q=(r:number,y:number)=>polar(t,r,h+y)
+      wall.face([q(outer,0),q(outer+recess,0),q(outer+recess,gapHeight),q(outer,gapHeight)],
+        tangent(t).multiplyScalar(side),Array(4).fill(hollow(t)))
+    }
   }
   for(let i=-180;i<180;i++){
     // It stops at the foot of the wall on one side, at the leaning plinth of the ramp on the other.
@@ -244,6 +253,7 @@ export function masonry(withLift:boolean){
     const face=(s:number)=>Math.sqrt(outer*outer-s*s)
     for(const rise of [0,h]){
       const [c0,,c2]=chart(32,14)
+      if(!rise)sills.push({chart:[...c0,32,14],a:k*pi,width:w,depth})
       const cuts=stations.filter(t=>Math.abs(t-k*pi)<half(k)+1e-6).map(t=>outer*Math.sin(t-k*pi))
       const at=(s:number,d:number):[number,number]=>[c0[0]+(s/w+.5)*32,c0[1]+(c2[1]-c0[1])*(d-face(w/2))/(depth-face(w/2))]
       for(let i=1;i<cuts.length;i++){
@@ -297,8 +307,12 @@ export function masonry(withLift:boolean){
     wall.face([polar(end,r,y),polar(back,r,y),polar(back,R,Y),polar(end,R,Y)],
       radial(end).multiplyScalar(y-Y).setY(R-r).normalize(),chart(6,20))
   }
+  // It carries on the soffit of the last turn: the bake joins their light, like at the thresholds.
+  const under=chart(64,6)
   wall.face([polar(end,inner+.28,last-.43),polar(end,outer,last-.43),polar(back,outer,last-.43),polar(back,inner+.28,last-.43)],
-    up.clone().negate(),chart(64,6))
+    up.clone().negate(),under)
+  const soffit=Array.from({length:64},(_,i)=>T.MathUtils.lerp(inner+.28,outer,(i+.5)/64))
+    .map(r=>band.soffit*(r>11?.32*(outer-r)/(outer-11):Math.min(.98,.32+.66*(11-r)/(11-inner-.4))))
   if(withLift)for(const b of bays){post(b.a-join,1);post(b.a+join,-1)}
   // Ceiling, splayed reveal and the curb that carries the glass.
   const R=oculus.radius, tall=canopy.height
@@ -329,7 +343,7 @@ export function masonry(withLift:boolean){
       bars.texels[j*2+1]=T.MathUtils.lerp(T.MathUtils.lerp(.24,.12,low),.09,Math.max(0,-ny))
     }
   }
-  return {wall,floor,ground,reveals,ramp,bars,openings,charts}
+  return {wall,floor,ground,reveals,ramp,bars,openings,charts,sills,lintel:{chart:[...under[0],64,6],rows:soffit}}
 }
 
 export function rotunda(withLift:boolean){
@@ -337,6 +351,16 @@ export function rotunda(withLift:boolean){
   const sky=createSky(scene,[slant[0]*24,24,slant[1]*24])
   const uniforms={...matterUniforms(),...daylightUniforms(),...spotUniforms()}
   loadLight(uniforms)
+  // Some phones cannot reduce half-float maps: read them at full size there.
+  scene.onBeforeRender=renderer=>{
+    const map=uniforms.lightMap.value
+    if(!map)return
+    if(!['EXT_color_buffer_float','EXT_color_buffer_half_float'].some(e=>renderer.extensions.has(e))){
+      map.generateMipmaps=false
+      map.minFilter=T.LinearFilter
+    }
+    scene.onBeforeRender=()=>{}
+  }
   const defines=withLift?{SHAFT:1}:{}
   const plaster=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,defines})
   const stone=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,defines:{STONE:1,...defines}})

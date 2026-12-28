@@ -1,8 +1,9 @@
 /**
- * node tools/bake_rotunda.mjs [draft|encode|geometry]
+ * node tools/bake_rotunda.mjs [draft|doors|encode|geometry]
  * Computes the daylight of the spiral in Cycles, from the masonry that src/rotunda.ts builds,
- * and writes public/rotunda/light.dat. About three minutes on an M1. 'draft' is quick and
- * noisy, 'encode' only repeats the last step from the maps kept in .local/rotunda.
+ * and writes public/rotunda/light.dat. About five minutes on an M1. 'draft' is quick and
+ * noisy, 'doors' only computes the small faces again, and 'encode' only repeats the last step,
+ * from the maps kept in .local/rotunda.
  * 'geometry' stops before Blender, to check the masonry without waiting for the machine.
  * BLENDER gives the path of Blender 4.5 if it is not on the PATH.
  */
@@ -21,9 +22,18 @@ globalThis.location??=new URL('http://localhost/spirale.html')
 const vite=await createServer({root,logLevel:'error',appType:'custom',server:{middlewareMode:true,hmr:false,ws:false,watch:null}})
 try{
   const {masonry}=await vite.ssrLoadModule('/src/rotunda.ts')
-  const {atlas,rows,canopy,plaza,slant,oculus}=await vite.ssrLoadModule('/src/spiralLight.ts')
-  const {openings,charts,...parts}=masonry(false)
-  const manifest={atlas,rows,canopy,plaza,slant,oculus,openings,charts,parts:{}}
+  const {atlas,rows,canopy,plaza,slant,oculus,column}=await vite.ssrLoadModule('/src/spiralLight.ts')
+  const {end,height,inner,outer,roof,turn}=await vite.ssrLoadModule('/src/spiralPlan.ts')
+  const {openings,charts,sills,lintel,...parts}=masonry(false)
+  // Where the wall gets taller: its column in the atlas, its height on both sides, the texels
+  // that the end of the last turn covers.
+  const a=rows.wall[2], tall=[height(a+turn)-.43-height(a),roof-height(a)]
+  const step={column:Math.round(column('wall',a)),tall,hidden:3}
+  const manifest={atlas,rows,canopy,plaza,slant,oculus,openings,charts,step,
+    lintel:{...lintel,column:column('band',end)},parts:{},
+    // The columns of the ramp floor over each threshold, one for each texel across the opening.
+    sills:sills.map(({chart,a,width,depth})=>({chart,width,depth,outer,reach:outer-inner,
+      columns:Array.from({length:chart[2]},(_,i)=>column('floor',a+Math.asin(((i+.5)/chart[2]-.5)*width/outer)))}))}
   for(const [name,p] of Object.entries(parts)){
     manifest.parts[name]={vertices:p.positions.length/3,indices:p.indices.length}
     writeFileSync(`${work}/${name}.bin`,Buffer.concat([new Float32Array([...p.positions,...p.normals,...p.texels]),

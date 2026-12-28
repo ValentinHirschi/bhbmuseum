@@ -55,8 +55,11 @@ export function loadLight(uniforms:ReturnType<typeof daylightUniforms>){
   const decode=async()=>{
     const response=await fetch(atlas.data)
     if(!response.ok||!response.body)throw Error(response.statusText)
-    const bytes=new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())
-    const head=new Float32Array(bytes.buffer,0,4), w=width/4, h=tall/4
+    // Safari only has the native decoder since 16.4.
+    const bytes='DecompressionStream' in globalThis
+      ? new Uint8Array(await new Response(response.body.pipeThrough(new DecompressionStream('deflate'))).arrayBuffer())
+      : (await import('three/addons/libs/fflate.module.js')).unzlibSync(new Uint8Array(await response.arrayBuffer()))
+    const head=new Float32Array(bytes.slice(0,16).buffer), w=width/4, h=tall/4
     let at=16
     const next=(size:number)=>bytes.subarray(at,at+=size)
     // 12 bits on a square-root scale, stored as differences with the neighbouring texels.
@@ -265,18 +268,24 @@ export const daylight=/*glsl*/`
   vec3 outwards(vec3 from,vec3 d,float a,float wide,float gone){
     float t=exits(from.xz,d.xz,OUT);
     vec3 p=from+d*t;
-    float at=near(atan(-p.z,p.x),a), top=lid(at), edge=.05+(gone+t)*wide*.6;
-    float blur=clamp(1.+log2(1.+(gone+t)*wide*8.),0.,3.), high=smoothstep(-edge,edge,p.y-top);
-    vec3 light=wallSeen(p.xz,min(p.y,top),at,blur);
+    float at=near(atan(-p.z,p.x),a), edge=.05+(gone+t)*wide*.6, low=climb(at+2.*PI)-.43;
+    // Where the last turn stops overhead, the wall goes on up to the ceiling.
+    const float STEP=END-2.*PI;
+    float tall=smoothstep(-edge,edge,(at-STEP)*OUT);
+    bool slab=tall<.5 || tall<.99 && p.y<ROOF-edge;
+    float top=slab?low:ROOF, high=smoothstep(-edge,edge,p.y-top)*(slab?1.-tall:1.);
+    float blur=clamp(1.+log2(1.+(gone+t)*wide*8.),0.,3.);
+    vec3 light=wallSeen(p.xz,min(p.y,ROOF),p.y>low&&tall>.01?max(at,STEP+.01):at,blur);
     if(high>.01){
       vec3 q=from+d*clamp((top-from.y)/max(d.y,.001),0.,t);
-      light=mix(light,overhead(q.xz,near(atan(-q.z,q.x),a),blur),high);
+      float over=near(atan(-q.z,q.x),a);
+      light=mix(light,overhead(q.xz,slab?min(over,STEP-.01):over,blur),high);
     }
     return light;
   }
   /** The ray crosses the void: skylight and bars, else a guard or the turn behind it. */
   vec3 across(vec3 site,vec3 d,float wide){
-    float go=exits(site.xz,d.xz,7.67), high=(${n(oculus.curb)}-site.y)/max(d.y,.001);
+    float go=max(0.,exits(site.xz,d.xz,7.67)), high=(${n(oculus.curb)}-site.y)/max(d.y,.001);
     vec2 q=site.xz+d.xz*high;
     float R=length(q), s=8.*atan(q.y,q.x), soft=.02+high*wide*.6;
     float disc=1.-smoothstep(-1.,1.,(R-7.14)/(.25+high*wide));
@@ -286,21 +295,24 @@ export const daylight=/*glsl*/`
     if(disc>.995)return glass;
     vec3 p=site+d*go;
     p.y=min(p.y,ROOF-.05);
-    float at=winding(p.xz,max(0.,p.y)), over=p.y-climb(at), edge=.05+go*wide;
-    if(over>5.57){at+=2.*PI;over=p.y-climb(at);}
-    float blur=clamp(1.+log2(1.+go*wide*7.),0.,3.);
-    if(p.x<0. && p.y<2.6){
-      // The corner of the plinth under the first turn: its bright face on one side, shade on the other.
-      float face=clamp(.5-.5*p.z/edge,0.,1.);
-      vec3 shade=face<1.?outwards(p,d,at<0.?at:.01-PI,wide,go):vec3(0.);
-      vec3 lit=face>0.?seen(cell(at>0.?at:PI-.01,${n(rows.band[2])},${n(rows.band[0])},
-        clamp(p.y/max(.3,climb(at>0.?at:PI)),0.,1.)*${n(band.level)}),blur):vec3(0.);
-      return mix(mix(shade,lit,face),glass,disc);
+    // The turn whose slab and guard are nearest. Between two of them, the ray goes on outwards.
+    float turn=atan(-p.z,p.x), at=turn+2.*PI*floor(((p.y-.32)*PI/${n(pitch)}-turn)/(2.*PI)+.5);
+    if(at<0. && (turn>0.||p.x<0.))at+=2.*PI;
+    float over=p.y-climb(at), edge=min(.6,.05+go*wide), blur=clamp(1.+log2(1.+go*wide*7.),0.,3.);
+    // Under the slab, the plinth fills the first half turn and ends on an upright edge.
+    float plinth=at<1.5*PI?smoothstep(-edge,edge,p.x>0.?edge:-p.z):0.;
+    float guard=max(plinth,smoothstep(-edge,edge,over+.43))*(1.-smoothstep(-edge,edge,over-1.07))
+      *smoothstep(-edge,edge,at*8.)*smoothstep(-edge,edge,(END-at)*8.);
+    // Nothing lies under the plaza, nor under the start of the ramp.
+    vec3 light=guard<.99?outwards(p,d,over>.3||at<.5*PI?at:at-2.*PI,wide,go):vec3(0.);
+    if(guard>.01){
+      float rise=clamp(over/1.07,0.,1.)*${n(band.lip-2-band.level)};
+      vec3 face=plinth<.99?seen(cell(clamp(at,PI+.01,END),${n(rows.band[2])},${n(rows.band[0])},
+        rise+mix(${n(band.soffit+3)},${n(band.level)},clamp(1.+over/.43,0.,1.))),blur):vec3(0.);
+      if(plinth>.01)face=mix(face,seen(cell(clamp(at,0.,PI-.01),${n(rows.band[2])},${n(rows.band[0])},
+        rise+${n(band.level)}*clamp((p.y+.3)/(climb(clamp(at,0.,PI))+.3),0.,1.)),blur),plinth);
+      light=mix(light,face,guard);
     }
-    float guard=at<END?smoothstep(-edge,edge,at*8.)*(1.-smoothstep(-edge,edge,over-1.07)):0.;
-    vec3 light=guard<.99?outwards(p,d,at,wide,go):vec3(0.);
-    if(guard>.01)light=mix(light,seen(cell(max(0.,at),${n(rows.band[2])},${n(rows.band[0])},
-      mix(${n(band.level)},${n(band.lip-2)},clamp(over/1.07,0.,1.))),blur),guard);
     return mix(light,glass,disc);
   }
   /** What a ray leaving a floor meets, on the ramp or on the plaza. */
