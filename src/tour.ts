@@ -40,6 +40,19 @@ const compact = matchMedia('(pointer:coarse)').matches
 const reduced = matchMedia('(prefers-reduced-motion:reduce)')
 const asset = (name:string)=>'/collection/'+name+'.webp'
 
+function shrink(map:T.Texture,limit:number){
+  const image=map.image as HTMLImageElement|HTMLCanvasElement, scale=limit/Math.max(image.width,image.height)
+  if(scale>=1)return
+  const canvas=document.createElement('canvas')
+  canvas.width=Math.round(image.width*scale)
+  canvas.height=Math.round(image.height*scale)
+  const ctx=canvas.getContext('2d')!
+  ctx.imageSmoothingQuality='high'
+  ctx.drawImage(image,0,0,canvas.width,canvas.height)
+  map.image=canvas
+  map.needsUpdate=true
+}
+
 export type TourHooks = {
   select:(i:number)=>void; inspect:()=>void; manual:()=>void; progress:(n:number)=>void
   /** Une corde du violoncelle, ou une gravure devant laquelle passe le visiteur. */
@@ -84,15 +97,18 @@ export async function gallery(roomName:RoomName, renderer:T.WebGLRenderer, camer
   const obstacles=(installation??cello??casket?.install(scene,surfaces,plan))?.obstacles??plant(scene,R.garden!)
   const offset=sculptureRoom?1:0
   const square=roomName==='garden'?gardenPlan.frame:casket?.frame
-  const loader=new T.TextureLoader()
+  // A phone holds the four rooms at once and shows a work about 420 pixels wide.
+  const loader=new T.TextureLoader(), light=compact&&!!door
+  const load=(name:string,limit:number)=>loader.load(asset(name),map=>{if(light)shrink(map,limit)})
   const paintings=works.slice(offset).map((work,i)=>{
-    const map=loader.load(asset('wall-'+work.code))
+    const map=load('wall-'+work.code,768)
     map.colorSpace=T.SRGBColorSpace
     map.anisotropy=8
     // Keep the photograph's native aspect ratio fitted to the recorded sheet.
     const w=Math.min(work.width,work.height*work.ratio),h=w/work.ratio
     const frame=createFrame(work,map,w,h,surfaces.oak,square,
-      square||work.matSize?loader.load(asset('mat-'+work.code)):undefined)
+      square||work.matSize?load('mat-'+work.code,512):undefined)
+    if(light)shrink((frame.getObjectByName('Gallery label') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>).material.map!,512)
     const {normal,base,angle}=mount(i)
     frame.position.copy(base).addScaledVector(normal,.001)
     frame.rotation.y=angle

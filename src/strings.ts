@@ -23,7 +23,7 @@ export const copy = {
     celloSound:'Son du violoncelle', volume:'Volume', mute:'Couper le son', unmute:'Activer le son',
     tipWeather:'Choisissez le temps qu’il fait au-dessus de la verrière.',
     fallback:'La vue 3D est indisponible. Vous pouvez parcourir les œuvres et les agrandir.',
-    missing:'Les fichiers de la collection sont introuvables.', retry:'Réessayer', error:'Impossible de charger cette image.',
+    missing:'Les fichiers de la collection sont introuvables.', retry:'Réessayer', slow:'Le chargement est plus long que prévu. Vous pouvez patienter ou réessayer.', error:'Impossible de charger cette image.',
   },
   en: {
     spiral:'The spiral',ground:'Entrance',ramp:'Ramp',climb:'Walk up the ramp',continue:'Continue up',summit:'Go to the top',
@@ -48,6 +48,6 @@ export const copy = {
     celloSound:'Cello sound', volume:'Volume', mute:'Mute', unmute:'Unmute',
     tipWeather:'Choose the weather above the skylight.',
     fallback:'The 3D view is unavailable. You can still browse and enlarge the works.',
-    missing:'The local collection files are missing.', retry:'Try again', error:'This image could not be loaded.',
+    missing:'The local collection files are missing.', retry:'Try again', slow:'Loading is taking longer than expected. You can wait or try again.', error:'This image could not be loaded.',
   },
 }
