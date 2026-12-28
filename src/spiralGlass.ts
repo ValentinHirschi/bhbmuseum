@@ -1,6 +1,8 @@
 import * as T from 'three'
 import {inner,roof} from './spiralPlan'
 import type {Weather} from './weather'
+import {daylight} from './spiralLight'
+import {matter} from './spiralMatter'
 
 // The landing and cabin leaves telescope together into the pockets at that stop.
 const vertexShader=/*glsl*/`
@@ -105,6 +107,18 @@ const brushed=/*glsl*/`
     }
     satin=mix(satin,image,.62*pow(1.-facing,4.));
     vec3 steel=satin*vec3(.987,.995,1.)*detail.x;
+    // At a distance the bead below the cap and the highlight on the
+    // rounded lip cover only part of a pixel. Blend into the brushed body.
+    if(detail.z<0.){
+      float pixel=length(cameraPosition-p)*max(length(dFdx(v)),length(dFdy(v)));
+      float scale=abs(v.z)/max(.00001,pixel*length(v.yz));
+      float coverage=smoothstep(.25,2.3,-detail.z*scale);
+      // Preserve the broad reflections while the flat of the cap still resolves.
+      float flatFace=1.-smoothstep(.03,.22,length(fwidth(normal)));
+      coverage=max(coverage,.62*flatFace*smoothstep(.6,2.5,.011*scale));
+      vec3 mean=surroundings(vec3(-v.x,.18,sign(p.z)),4.);
+      steel=mix(max(vec3(.12),mean*.95-.1),steel,coverage);
+    }
     float y=p.y-ride.y;
     float lamp=exp(-9.*abs(y-2.35))*(1.-smoothstep(1.09,1.26,max(abs(p.x),abs(p.z)+.11)));
     steel+=vec3(.32,.29,.235)*lamp;
@@ -117,9 +131,34 @@ const brushed=/*glsl*/`
 
 const paving=/*glsl*/`
   ${hall}
+  #ifdef STONE
+    ${matter}
+    ${daylight}
+  #endif
   void main(){
     vec2 q=p.xz;
     bool cabin=abs(p.x)<1.15;
+    float landing=${inner.toFixed(2)}-length(q);
+    float width=max(.0001,fwidth(landing));
+    float lip=1.-smoothstep(.018-width,.018+width,landing);
+    #ifdef STONE
+    if(!cabin && n.y>.5){
+      // The deck lies inside IN, clear of the guard test in sunlight().
+      Matter m=matter(p,st,n);
+      vec3 view=normalize(cameraPosition-p);
+      // The probes see the open landing without a parapet in the way.
+      vec3 glint=surroundings(reflect(-view,m.normal),2.+3.*m.roughness);
+      float angle=1.-clamp(dot(m.normal,view),0.,1.);
+      float shine=.022+.22*(1.-m.roughness)*pow(angle,5.);
+      vec3 colour=m.albedo*incoming(p,n,m,st)+shine*glint;
+      colour=min(colour,vec3(.93))+.07*(1.-exp(-max(vec3(0.),colour-.93)*14.3));
+      float foot=max(0.,.93-abs(p.z));
+      float threshold=max(0.,abs(p.x)-1.27);
+      colour*=1.-.18*exp(-foot*18.)-.22*exp(-threshold*5.);
+      gl_FragColor=vec4(colour*(1.-.35*lip),1.);
+      return;
+    }
+    #endif
     float z=(cabin?.98:.94)-abs(p.z);
     float x=cabin?1.12-abs(p.x):min(abs(p.x)-1.27,${inner.toFixed(2)}-abs(p.x));
     float trim=1.-.19*exp(-max(z,0.)*14.)-.17*exp(-max(x,0.)*6.);
@@ -145,10 +184,7 @@ const paving=/*glsl*/`
       vec3 ray=reflect(normalize(p-cameraPosition),n);
       vec3 glint=surroundings(ray,2.85);
       stone+=.16*(glint-.68)*smoothstep(.0,.4,ray.y);
-      float landing=${inner.toFixed(2)}-length(q);
-      float width=fwidth(landing);
-      float joint=1.-smoothstep(.018-width,.018+width,landing);
-      stone=mix(stone,glint*.73,joint);
+      stone=mix(stone,glint*.73,lip);
     }
     gl_FragColor=vec4(stone,1.);
   }`
@@ -166,7 +202,11 @@ export function finishes(scene:T.Scene,structure:T.Group){
   const uniforms={plaza,middle,upper,ride:{value:ride}}
   const glass=new T.ShaderMaterial({vertexShader,fragmentShader:glazing,uniforms,transparent:true,depthWrite:false})
   const steel=new T.ShaderMaterial({vertexShader,fragmentShader:brushed,uniforms})
-  const stone=new T.ShaderMaterial({vertexShader,fragmentShader:paving,uniforms})
+  // Borrow the existing atlas, surface maps and live weather uniforms.
+  const floor=scene.children.find((o):o is T.Mesh<T.BufferGeometry,T.ShaderMaterial> =>
+    o instanceof T.Mesh && o.material instanceof T.ShaderMaterial && o.material.defines.STONE===1)?.material
+  const stone=new T.ShaderMaterial({vertexShader,fragmentShader:paving,
+    defines:floor?.defines??{},uniforms:{...floor?.uniforms,...uniforms}})
   let sky='',requested='',timer=0
   function invalidate(){
     clearTimeout(timer)

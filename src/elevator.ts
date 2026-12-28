@@ -3,6 +3,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {bays,inner,pitch} from './spiralPlan'
 import {finishes} from './spiralGlass'
+import {atlas,column,floorRow,rows} from './spiralLight'
 import type {Weather} from './weather'
 
 export const jamb=1.25, deck=.95
@@ -70,13 +71,14 @@ export function elevator(scene:T.Scene){
   const display=controls(cabin)
   const platforms:T.Mesh[]=[]
   const metal=new Map<T.Group,T.BufferGeometry[]>()
-  function add(parent:T.Group,g:T.BufferGeometry,tone:number,axis:number,gate=false,spun=false){
+  // Positive for turned steel, negative for a fine line of this width in metres.
+  function add(parent:T.Group,g:T.BufferGeometry,tone:number,axis:number,gate=false,feature=0){
     if(!metal.has(parent))metal.set(parent,[])
-    metal.get(parent)!.push(describe(g.index?g.toNonIndexed():g,tone,axis,Number(spun),gate))
+    metal.get(parent)!.push(describe(g.index?g.toNonIndexed():g,tone,axis,feature,gate))
   }
-  function bar(parent:T.Group,x:number,y:number,z:number,w:number,h:number,d:number,tone=1,r=.002,gate=false){
+  function bar(parent:T.Group,x:number,y:number,z:number,w:number,h:number,d:number,tone=1,r=.002,gate=false,lineWidth=0){
     const g=r?new RoundedBoxGeometry(w,h,d,1,r):new T.BoxGeometry(w,h,d)
-    add(parent,g.translate(x,y,z),tone,w>h && w>d?0:h>d?1:2,gate)
+    add(parent,g.translate(x,y,z),tone,w>h && w>d?0:h>d?1:2,gate,-lineWidth)
   }
   function pin(parent:T.Group,x:number,y:number,z:number,r:number,length:number,axis:number,tone=1,sides=16){
     const g=new T.CylinderGeometry(r,r,length,sides)
@@ -119,7 +121,7 @@ export function elevator(scene:T.Scene){
   pin(socket,0,0,-.01,.022,.006,2,.75,20)
   pin(socket,0,0,.008,.027,.0025,2,.29,24)
   const cap=new T.CylinderGeometry(.022,.025,.005,32).rotateX(Math.PI/2)
-  add(socket,cap.translate(0,0,.012),1.06,2,false,true)
+  add(socket,cap.translate(0,0,.012),1.06,2,false,1)
   pin(socket,0,0,.015,.007,.0013,2,.44)
   pin(socket,0,0,.016,.0055,.0013,2,1.05)
   pin(socket,0,0,.0168,.003,.001,2,.16,6)
@@ -229,9 +231,13 @@ export function elevator(scene:T.Scene){
     const length=inner-jamb,x=side*(jamb+length/2)
     // Scribe the outer end to the drum, avoiding coplanar faces on the landing.
     const slab=new T.BoxGeometry(length,.119,deck*2,1,1,16)
-    const pos=slab.attributes.position
+    const {position:pos,uv}=slab.attributes
     for(let k=0;k<pos.count;k++){
-      if(side*pos.getX(k)>0)pos.setX(k,side*Math.sqrt(inner*inner-pos.getZ(k)**2)-x)
+      const z=pos.getZ(k)
+      if(side*pos.getX(k)>0)pos.setX(k,side*Math.sqrt(inner*inner-z*z)-x)
+      // Extend the landing's baked light from the open edge across the span.
+      const angle=i*Math.PI-Math.asin(side*z/inner)
+      uv.setXY(k,column('floor',angle)/atlas.width,(rows.floor[0]+floorRow(8.7))/atlas.height)
     }
     const bridge=new T.Mesh(describe(slab,0,0,0),stone)
     bridge.position.set(x,y-.0595,0)
@@ -244,8 +250,8 @@ export function elevator(scene:T.Scene){
       bar(structure,x,y-.035,z,length,.094,.06,.88,.005)
       bar(structure,x,y-.09,z,length,.015,.047,.46,.002)
       bar(structure,x,y+.016,z,length,.009,.034,.38)
-      bar(structure,x,y+1.053,z,length,.029,.042,1.03,.009)
-      bar(structure,x,y+1.036,z,length,.005,.027,.52,.001)
+      bar(structure,x,y+1.053,z,length,.029,.042,1.03,.009,false,.0012)
+      bar(structure,x,y+1.036,z,length,.005,.027,.52,.001,false,.005)
       const span=(length-.065)/5
       for(let j=0;j<5;j++){
         pane(structure,side*(jamb+.047+span*(j+.5)),y+.524,z,span-.009,1.033,.022)
