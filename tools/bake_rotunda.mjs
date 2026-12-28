@@ -22,8 +22,8 @@ const vite=await createServer({root,logLevel:'error',appType:'custom',server:{mi
 try{
   const {masonry}=await vite.ssrLoadModule('/src/rotunda.ts')
   const {atlas,rows,canopy,plaza,slant,oculus}=await vite.ssrLoadModule('/src/spiralLight.ts')
-  const {openings,...parts}=masonry(false)
-  const manifest={atlas,rows,canopy,plaza,slant,oculus,openings,parts:{}}
+  const {openings,charts,...parts}=masonry(false)
+  const manifest={atlas,rows,canopy,plaza,slant,oculus,openings,charts,parts:{}}
   for(const [name,p] of Object.entries(parts)){
     manifest.parts[name]={vertices:p.positions.length/3,indices:p.indices.length}
     writeFileSync(`${work}/${name}.bin`,Buffer.concat([new Float32Array([...p.positions,...p.normals,...p.texels]),

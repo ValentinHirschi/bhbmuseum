@@ -152,14 +152,20 @@ const lean=(y:number)=>inner-y*.13/1.07
 export function masonry(withLift:boolean){
   const wall=new Strips(), floor=new Strips(), ground=new Strips(), reveals=new Strips()
   const ramp=new Strips(), bars=new Strips()
-  const openings:{level:number,corners:number[][]}[]=[]
+  const openings:{level:number,corners:number[][]}[]=[], charts:number[][]=[]
   // Charts for the small flat faces, packed on shelves.
   let shelf:{x:number,y:number}={...small}
   function chart(w:number,h:number):[number,number][]{
     if(shelf.x+w>atlas.width-4)shelf={x:small.x,y:shelf.y+44}
     const {x,y}=shelf
     shelf.x+=w+4
+    charts.push([x,y,w,h])
     return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]
+  }
+  // The plaza is one flat floor, with a planar chart.
+  const flat=(t:number,r:number):[number,number]=>{
+    const p=polar(t,r)
+    return [plaza.x+plaza.size/2*(1+p.x/plazaReach),plaza.y+plaza.size/2*(1+p.z/plazaReach)]
   }
   // Add exact sample stations at both jambs, and at each break in the parapet.
   const angles=new Set<number>()
@@ -185,8 +191,8 @@ export function masonry(withLift:boolean){
     if(mid>=0){
       // Where a bridge arrives there is no guard to darken the edge of the floor.
       const near=crossing?floorRow(8.7):0
-      floor.sweep(a,b,t=>profile([inner+(crossing?0:.32),8.6,11.4,11.85,outer+(gap?0:recess)]
-        .map(r=>[r,height(t),Math.max(near,floorRow(Math.min(r,outer)))])),texel('floor'),slope)
+      floor.sweep(a,b,t=>profile([inner+(crossing?0:.32),8.6,11.4,11.85,outer]
+        .map(r=>[r,height(t),Math.max(near,floorRow(r))])),texel('floor'),slope)
       // The first half turn sits on a solid plinth. Higher turns cantilever into the void.
       wall.sweep(a,b,t=>{
         const h=height(t)
@@ -208,22 +214,23 @@ export function masonry(withLift:boolean){
       const h=height(t), H=top(t), f0=foot/H
       return profile([f0,...[.1,.5,.9].filter(f=>f>f0+.01),1].map(f=>[outer,h+f*H,wallRow(f)]))
     },texel('wall'))
-    if(!gap)wall.sweep(a,b,t=>{
+    if(gap)continue
+    // The shadow gap borrows the light of the floor next to it: the floor that runs under
+    // the wall, the back of the recess and the underside of the plaster.
+    const hollow=(t:number):[number,number]=>{
+      const [x,y]=mid<0?flat(t,outer-.1):[column('floor',t),rows.floor[0]+floorRow(outer-.1)]
+      return [deep+x,y]
+    }
+    ;(mid<0?ground:floor).sweep(a,b,t=>profile([[outer,height(t),0],[outer+recess,height(t),0]]),hollow,mid<0?undefined:slope)
+    wall.sweep(a,b,t=>{
       const h=height(t)
       return profile([[outer+recess,h,0],[outer+recess,h+gapHeight,0],[outer,h+gapHeight,0]])
-    },(t,_)=>mid<0?[deep+plaza.x+plaza.size/2+polar(t,outer-.1).x*plaza.size/2/plazaReach,
-      plaza.y+plaza.size/2+polar(t,outer-.1).z*plaza.size/2/plazaReach]
-      :[deep+column('floor',t),rows.floor[0]+floorRow(outer-.1)])
-  }
-  // The plaza is one flat floor, with a planar chart.
-  const flat=(t:number,r:number):[number,number]=>{
-    const p=polar(t,r)
-    return [plaza.x+plaza.size/2*(1+p.x/plazaReach),plaza.y+plaza.size/2*(1+p.z/plazaReach)]
+    },hollow)
   }
   for(let i=-180;i<180;i++){
     // It stops at the foot of the wall on one side, at the leaning plinth of the ramp on the other.
     const [a,b]=[i,i+1].map(j=>j*pi/180)
-    const [A,B]=[a,b].map(t=>[0,3,6,7.75,...(i<0?[9.5,11.5,outer+recess]:[lean(-height(t))])])
+    const [A,B]=[a,b].map(t=>[0,3,6,7.75,...(i<0?[9.5,11.5,outer]:[lean(-height(t))])])
     for(let j=1;j<A.length;j++)
       ground.face([polar(a,A[j-1]),polar(a,A[j]),polar(b,B[j]),polar(b,B[j-1])],up,
         [flat(a,A[j-1]),flat(a,A[j]),flat(b,B[j]),flat(b,B[j-1])],
@@ -322,7 +329,7 @@ export function masonry(withLift:boolean){
       bars.texels[j*2+1]=T.MathUtils.lerp(T.MathUtils.lerp(.24,.12,low),.09,Math.max(0,-ny))
     }
   }
-  return {wall,floor,ground,reveals,ramp,bars,openings}
+  return {wall,floor,ground,reveals,ramp,bars,openings,charts}
 }
 
 export function rotunda(withLift:boolean){

@@ -43,9 +43,9 @@ export const daylightUniforms=()=>({sun:{value:1},daylight:{value:1},gloom:{valu
 export function lightWeather(uniforms:Record<'sun'|'daylight',IUniform<number>>&{gloom:IUniform<T.Vector3>},cover:number,storm:number){
   uniforms.sun.value=(1-cover)**1.3
   // The eye adapts to a storm, and slate clouds take the warmth away.
-  uniforms.gloom.value.set(1-.02*cover-.10*storm,1-.004*cover-.06*storm,1+.012*cover)
-  // High clouds scatter some of the lost sun into the skylight.
-  return uniforms.daylight.value=1+.12*cover-.62*storm
+  uniforms.gloom.value.set(1-.035*cover-.08*storm,1-.008*cover-.045*storm,1+.018*cover)
+  // A white sky is brighter than a blue one, and makes up for part of the lost sun.
+  return uniforms.daylight.value=1+.45*cover-.88*storm
 }
 
 /** Load the baked maps. Three's loading manager waits for them like for any texture. */
@@ -104,9 +104,9 @@ export const daylight=/*glsl*/`
   // The balance of the photograph. In the bake, 1 is the brightness of the sky itself.
   // MIDTONE sets how bright an average wall prints, CONTRAST how far shade falls from it.
   const float CONTRAST=1.15, MIDTONE=.0255;
-  const vec3 SUN=vec3(.52,.49,.445), SUN_BOUNCE=vec3(.65,.62,.575);
+  const vec3 SUN=vec3(.45,.424,.385), SUN_BOUNCE=vec3(.65,.62,.575);
   // The stone of the floors, next to the white of the walls.
-  const vec3 PALE=vec3(.93,.895,.835);
+  const vec3 PALE=vec3(.955,.92,.86);
 
   // The plan's ramp: level landings every half turn, eased slopes in between.
   float climb(float a){
@@ -185,6 +185,19 @@ export const daylight=/*glsl*/`
     vec4 light=texture2D(lightMap,uv);
     return light.rgb*vec3(.955,1.,1.08)*daylight+light.a*SUN_BOUNCE*sun;
   }
+  #ifdef STONE
+  /** The plaza and the foot of the ramp have a chart each: fade one into the other. */
+  vec3 joined(vec3 site,vec3 light,float deep){
+    float share=.5*(1.-smoothstep(0.,.75,abs(site.z)))*(1.-deep);
+    if(share<.002 || site.x<8.14 || site.y>.004)return light;
+    float f=(length(site.xz)-IN)/(OUT-IN);
+    float row=${n(rows.floor[1])}*(.3*clamp(f/.18,0.,1.)+.4*clamp((f-.18)/.67,0.,1.)+.3*clamp((f-.85)/.15,0.,1.));
+    vec2 other=site.z>0. ? vec2(4.5+PI/(END+PI)*${n(columns)},${n(rows.floor[0])}+row)
+      : vec2(${n(plaza.x+plaza.size/2)}+vec2(site.x,.05)*${n(plaza.size/2/plazaReach)}+vec2(0.,${n(plaza.y-plaza.x)}));
+    vec4 there=textureLod(lightMap,other/ATLAS,0.);
+    return mix(light,there.rgb*vec3(.955,1.,1.08)*daylight+there.a*SUN_BOUNCE*sun,share);
+  }
+  #endif
   /** Light landing on a point, multiplied by the albedo afterwards. 'where' is its texel in the atlas. */
   vec3 incoming(vec3 site,vec3 n,Matter m,vec2 where){
     vec3 toSun=normalize(vec3(SLANT.x,1.,SLANT.y));
@@ -194,6 +207,9 @@ export const daylight=/*glsl*/`
     vec3 light=baked(texel), lean=(texture2D(leanMap,texel).xyz-.5)*4.;
     // Glazing bars are painted: their level travels in y.
     if(where.x<0.)return develop(vec3(where.y*daylight))*gloom;
+    #ifdef STONE
+      light=joined(site,light,deep);
+    #endif
     // Far away, the gap is finer than a pixel and must not break into dots.
     light*=1.-.82*deep*(1.-smoothstep(.02,.07,pixel));
     // The relief of the finish leans towards or away from where the light comes from.
@@ -236,61 +252,81 @@ export const daylight=/*glsl*/`
     float A=max(dot(d,d),1e-6),B=dot(p,d);
     return (-B+sqrt(max(0.,B*B-A*(dot(p,p)-R*R))))/A;
   }
-  /** What a ray leaving a floor meets: soffit, wall, guard, a turn across the void, or the sky. */
-  vec3 reflected(vec3 site,vec3 d,float rough){
-    float r=length(site.xz), a=winding(site.xz,site.y), wide=.01+rough*rough, t=0.;
-    vec3 p=site;
-    if(r>8.05){
-      float roof=a+2.*PI<END?climb(a+2.*PI)-.43:ROOF;
-      float up=(roof-site.y)/max(d.y,.001), out1=exits(site.xz,d.xz,OUT);
-      float A=dot(d.xz,d.xz),B=dot(site.xz,d.xz),D=B*B-A*(r*r-64.6);
-      float in1=B<0.&&D>0.?(-B-sqrt(D))/A:1e5;
-      t=min(up,min(out1,in1));
-      p=site+d*t;
-      float blur=clamp(1.+log2(1.+t*wide*8.),0.,3.);
-      float at=near(atan(-p.z,p.x),a);
-      if(t==up){
-        float R=clamp(length(p.xz),8.2,OUT);
-        return at+2.*PI<END?seen(cell(at+2.*PI,${n(rows.band[2])},${n(rows.band[0])},
-          (OUT-R)<1.3?(OUT-R)/1.3*${n(band.soffit*.32)}:mix(${n(band.soffit*.32)},${n(band.soffit*.98)},(OUT-R-1.3)/3.)),blur):vec3(.4*daylight);
-      }
-      if(t==out1)return wallSeen(p.xz,p.y,at,blur);
-      float over=p.y-climb(at)-1.07, edge=.03+t*wide;
-      vec3 guard=at>0.?seen(cell(at,${n(rows.band[2])},${n(rows.band[0])},mix(${n(rows.band[1]-2)},${n(band.back+2)},clamp(over/1.07+1.,0.,1.))),blur):vec3(0.);
-      float free=at>0.?smoothstep(-edge,edge,over):1.;
-      if(free<.01)return guard;
-      // Beyond the guard, the same ray goes on across the void.
-      float go=exits(site.xz,d.xz,7.67);
-      vec3 q=site+d*go;
-      vec3 far;
-      if(q.y>ROOF)far=vec3(.95*daylight);
-      else far=wallSeen(q.xz,q.y,winding(q.xz,max(0.,q.y-1.)),3.);
-      return mix(guard,far,free);
+  float lid(float a){return a+2.*PI<END?climb(a+2.*PI)-.43:ROOF;}
+  /** The soffit of the next turn, or the ceiling around the skylight. */
+  vec3 overhead(vec2 p,float a,float blur){
+    float in_=OUT-clamp(length(p),7.9,OUT);
+    if(a+2.*PI<END)return seen(cell(a+2.*PI,${n(rows.band[2])},${n(rows.band[0])},
+      in_<1.3?1.+in_/1.3*${n(band.soffit*.32-1)}:mix(${n(band.soffit*.32)},${n(band.soffit*.98)},min(1.,(in_-1.3)/2.8))),blur);
+    return seen((vec2(${n(canopy.x+4)},${n(canopy.y+1)})+vec2(fract(a/(2.*PI))*${n(canopy.width-8)},in_*${n(canopy.height*.12)}))/ATLAS,min(blur,2.));
+  }
+  /** The ray heads outwards in one turn: it ends on the wall or on what is overhead. */
+  vec3 outwards(vec3 from,vec3 d,float a,float wide,float gone){
+    float t=exits(from.xz,d.xz,OUT);
+    vec3 p=from+d*t;
+    float at=near(atan(-p.z,p.x),a), top=lid(at), edge=.05+(gone+t)*wide*.6;
+    float blur=clamp(1.+log2(1.+(gone+t)*wide*8.),0.,3.), high=smoothstep(-edge,edge,p.y-top);
+    vec3 light=wallSeen(p.xz,min(p.y,top),at,blur);
+    if(high>.01){
+      vec3 q=from+d*clamp((top-from.y)/max(d.y,.001),0.,t);
+      light=mix(light,overhead(q.xz,near(atan(-q.z,q.x),a),blur),high);
     }
-    float go=exits(site.xz,d.xz,7.67);
-    p=site+d*go;
-    float edge=.05+go*wide;
-    // The skylight mirrored in the plaza, with its bars when the polish is fine enough.
-    float high=(${n(oculus.curb)}-site.y)/max(d.y,.001);
+    return light;
+  }
+  /** The ray crosses the void: skylight and bars, else a guard or the turn behind it. */
+  vec3 across(vec3 site,vec3 d,float wide){
+    float go=exits(site.xz,d.xz,7.67), high=(${n(oculus.curb)}-site.y)/max(d.y,.001);
     vec2 q=site.xz+d.xz*high;
-    float disc=1.-smoothstep(-1.,1.,(length(q)-7.14)/(.25+high*wide));
     float R=length(q), s=8.*atan(q.y,q.x), soft=.02+high*wide*.6;
+    float disc=1.-smoothstep(-1.,1.,(R-7.14)/(.25+high*wide));
     float bars=max(hides(abs(sin(s))*R*.125,.05,soft)*step(1.6,R),
       max(hides(min(abs(R-3.5),abs(R-5.53)),.034,soft),hides(abs(R-1.6),.075,soft)));
     vec3 glass=vec3(.86,.95,1.04)*1.15*daylight*(1.-.8*bars);
     if(disc>.995)return glass;
+    vec3 p=site+d*go;
+    p.y=min(p.y,ROOF-.05);
+    float at=winding(p.xz,max(0.,p.y)), over=p.y-climb(at), edge=.05+go*wide;
+    if(over>5.57){at+=2.*PI;over=p.y-climb(at);}
     float blur=clamp(1.+log2(1.+go*wide*7.),0.,3.);
-    float y=min(p.y,ROOF-.05);
-    float at=winding(p.xz,max(0.,y));
-    // Between two turns: the guard, then the wall seen through the gap above it.
-    float over=y-climb(max(0.,at));
-    if(over>5.57)over-=6.;
-    float guard=1.-smoothstep(-edge,edge,over-1.07);
-    vec3 face=seen(cell(clamp(at,0.,END),${n(rows.band[2])},${n(rows.band[0])},mix(${n(band.level)},${n(band.lip-2)},clamp(over/1.07,0.,1.))),blur);
-    float more=exits(site.xz,d.xz,OUT);
-    vec3 r3=site+d*more;
-    vec3 behind=wallSeen(r3.xz,min(r3.y,ROOF-.1),near(atan(-r3.z,r3.x),at),blur);
-    return mix(mix(behind,face,at>0.?guard:0.),glass,disc);
+    if(p.x<0. && p.y<2.6){
+      // The corner of the plinth under the first turn: its bright face on one side, shade on the other.
+      float face=clamp(.5-.5*p.z/edge,0.,1.);
+      vec3 shade=face<1.?outwards(p,d,at<0.?at:.01-PI,wide,go):vec3(0.);
+      vec3 lit=face>0.?seen(cell(at>0.?at:PI-.01,${n(rows.band[2])},${n(rows.band[0])},
+        clamp(p.y/max(.3,climb(at>0.?at:PI)),0.,1.)*${n(band.level)}),blur):vec3(0.);
+      return mix(mix(shade,lit,face),glass,disc);
+    }
+    float guard=at<END?smoothstep(-edge,edge,at*8.)*(1.-smoothstep(-edge,edge,over-1.07)):0.;
+    vec3 light=guard<.99?outwards(p,d,at,wide,go):vec3(0.);
+    if(guard>.01)light=mix(light,seen(cell(max(0.,at),${n(rows.band[2])},${n(rows.band[0])},
+      mix(${n(band.level)},${n(band.lip-2)},clamp(over/1.07,0.,1.))),blur),guard);
+    return mix(light,glass,disc);
+  }
+  /** What a ray leaving a floor meets, on the ramp or on the plaza. */
+  vec3 reflected(vec3 site,vec3 d,float rough){
+    float r=length(site.xz), wide=.01+rough*rough;
+    if(r<8.05)return across(site,d,wide);
+    float a=winding(site.xz,site.y), out1=exits(site.xz,d.xz,OUT);
+    float A=max(dot(d.xz,d.xz),1e-6),B=dot(site.xz,d.xz),D=B*B-A*(r*r-64.64);
+    float in1=B<0.&&D>0.?(-B-sqrt(D))/A:1e5;
+    vec3 light;
+    vec3 p=site+d*min(in1,out1);
+    float at=near(atan(-p.z,p.x),a);
+    if(in1>out1)light=outwards(site,d,a,wide,0.);
+    else{
+      float edge=.04+in1*wide, over=p.y-climb(at)-1.07, blur=clamp(1.+log2(1.+in1*wide*8.),0.,3.);
+      float guard=smoothstep(-edge,edge,at*8.)*(1.-smoothstep(-edge,edge,over)), high=smoothstep(-edge,edge,p.y-lid(at));
+      light=guard+high<.99?across(site,d,wide):vec3(0.);
+      if(guard>.01)light=mix(light,seen(cell(clamp(at,0.,END),${n(rows.band[2])},${n(rows.band[0])},
+        mix(${n(rows.band[1]-2)},${n(band.back+2)},clamp(over/1.07+1.,0.,1.))),blur),guard);
+      if(high>.01){
+        vec3 q=site+d*clamp((lid(at)-site.y)/max(d.y,.001),0.,in1);
+        light=mix(light,overhead(q.xz,near(atan(-q.z,q.x),a),blur),high);
+      }
+    }
+    // The wall that closes the top of the ramp.
+    float shut=smoothstep(END-.02,END+.02,at);
+    return shut>0.?mix(light,seen(cell(END-.05,${n(rows.wall[2])},${n(rows.wall[0])},wallRow(.4)),3.),shut):light;
   }
   #endif
   /** Reflection added on top, whatever the albedo. */

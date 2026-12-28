@@ -261,6 +261,8 @@ def encode():
         light = np.maximum(denoise(light,name),0)
         # What the denoiser spread over the pads must come from inside each chart.
         light = fill(light,known)
+        source = light
+        light = light.copy()
         # Lengths along the ramp are coarse, across it fine. Each chart keeps its own edges.
         k = light.shape[0]/H
         for chart_name, (first,count,_) in plan['rows'].items():
@@ -268,11 +270,22 @@ def encode():
             chart, inside = light[a:z], known[a:z]
             if chart_name == 'band':
                 light[a:z] = fill(soften(chart,2.2),inside)
-                z = a+round(48*k)
-            light[a:z] = fill(soften(light[a:z],2.2,1.5),known[a:z])
+                # Across, only the broad faces: soffit, front and back. The rounded edges stay crisp.
+                for low,high in ((0,48),(76,92),(114,count+8)):
+                    face = slice(a+round(low*k),a+round(high*k))
+                    light[face] = fill(soften(light[face],0,1.3),known[face])
+            else:
+                light[a:z] = fill(soften(chart,2.2,1.5),inside)
         strips = round((plan['rows']['wall'][0]+plan['rows']['wall'][1]+4)*k)
-        # The plaza and the small faces are square charts: soften them both ways.
+        # The plaza is a square chart: soften it both ways.
         light[strips:] = fill(soften(light,1.4,1.4),known)[strips:]
+        # So are the small faces, each on its own, with a reach that suits its size.
+        for x,y,w,h in plan['charts']:
+            box = tuple(slice(round(p*k),max(round(p*k)+1,round((p+q)*k))) for p,q in ((y,h),(x,w)))
+            sigma = min(3.2,max(.8,min(w,h)/13))
+            clean = soften(fill(source[box],known[box]),sigma,sigma)
+            wide = tuple(slice(b.start-2,b.stop+2) for b in box)
+            light[wide] = np.pad(clean,((2,2),(2,2),(0,0)),mode='edge')
         maps[name] = light if light.shape[0]==H else upscale(light,H,W)
         preview(maps[name],name)
     lean = [np.load(work/f'lean{k}.npy') for k in range(3)]
