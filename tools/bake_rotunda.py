@@ -300,6 +300,9 @@ def across_step(wall, k, work=lambda part: part):
     edge = lambda c: whole[:,c-1:c+1].mean(axis=1,keepdims=True)
     lower = abreast(np.concatenate((whole[:,:at-1],edge(at),whole[:,at:]),axis=1),k,1,1)
     ratio = lower/np.maximum(edge(at+pad),1e-5)
+    # Hold the last ratio just above the slab, or a light line shows under it.
+    last = int(np.interp(step['tall'][0]/step['tall'][1],knots[1],knots[0])*k+4*k-.5)
+    ratio[last:last+4] = ratio[last-1]
     reach = round(4*k)
     fade = ease(np.maximum(np.arange(-(pad//2),reach)+.5,0)/reach)[None]
     whole[:,at+pad-pad//2:at+pad+reach] *= 1+(ratio-1)*fade

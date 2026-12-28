@@ -4,7 +4,7 @@ import {bays,end,height,inner,outer,pitch,polar,radial,roof,sill,tangent,turn} f
 import type {Weather} from './weather'
 import {elevator} from './elevator'
 import {matter,matterUniforms} from './spiralMatter'
-import {atlas,band,canopy,column,daylight,daylightUniforms,floorRow,glazing,lightWeather,loadLight,oculus,
+import {atlas,band,canopy,column,daylight,daylightUniforms,floorRow,glazing,join,lightWeather,loadLight,oculus,
   plaza,plazaReach,rows,slant,small,wallRow,type Chart} from './spiralLight'
 import {spots,spotUniforms} from './spiralSpots'
 
@@ -172,7 +172,6 @@ export function masonry(withLift:boolean){
   // Add exact sample stations at both jambs, and at each break in the parapet.
   const angles=new Set<number>()
   const count=Math.round(end/pi)
-  const join=Math.asin(.95/inner)
   const half=(k:number)=>Math.asin((bays[k-1]?.door.width??2.4)/2/outer)
   for(let i=-180;i<=180*count;i++)angles.add(pi*(i/180))
   for(let k=1;k<=count;k++){

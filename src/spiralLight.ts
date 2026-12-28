@@ -30,6 +30,9 @@ export const floorRow=(r:number)=>{
   return rows.floor[1]*(.3*clamp(f/.18,0,1)+.4*clamp((f-.18)/.67,0,1)+.3*clamp((f-.85)/.15,0,1))
 }
 
+/** Half the angle that a bridge of the lift cuts out of the guard. */
+export const join=Math.asin(.95/inner)
+
 /** The skylight: clear radius, height of its glazing at a given radius. */
 export const oculus={radius:7.14,curb:roof+1.02,slope:.2,rings:[1.6,3.5,5.53]}
 export const glazing=(r:number)=>oculus.curb+(oculus.radius-r)*oculus.slope
@@ -160,7 +163,15 @@ export const daylight=/*glsl*/`
       float a=atan(-at.y,at.x);
       a=from+atan(sin(a-from),cos(a-from));
       float y=site.y+up, soft=.006+.017*up;
-      if(i==0)lit*=mix(1.,smoothstep(-soft,soft,y-climb(a)-1.06),smoothstep(-soft,soft,a*7.8));
+      if(i==0){
+        float guard=smoothstep(-soft,soft,a*7.8);
+        #ifdef SHAFT
+          // No guard where a bridge arrives.
+          float stop=clamp(floor(a/PI+.5),1.,4.);
+          guard*=smoothstep(-soft,soft,(abs(a-stop*PI)-${n(join)})*8.04);
+        #endif
+        lit*=mix(1.,smoothstep(-soft,soft,y-climb(a)-1.06),guard);
+      }
       else if(a+2.*PI<END)lit*=1.-smoothstep(-soft,soft,y-climb(a+2.*PI)+.2);
     }
     #ifdef SHAFT
