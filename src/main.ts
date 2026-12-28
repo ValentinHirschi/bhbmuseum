@@ -84,10 +84,10 @@ function rooms(){
   for(const name of museum?.order??names){
     const link=$<HTMLAnchorElement>(name+'-link')
     const here=name===roomName
-    link.href=spiral?'#'+name:'?room='+name+(language==='en'?'&lang=en':'')
+    link.href=museum?'#'+name:'/?room='+name+(language==='en'?'&lang=en':'')
     link.setAttribute('aria-current',here?'page':'false')
     link.querySelector('i')!.replaceChildren(icon(here?'check':'arrow'))
-    link.onclick=spiral?e=>{e.preventDefault();closeModal();manual();museum?.shortcut(name)}:here?e=>{e.preventDefault();closeModal()}:null
+    link.onclick=museum?e=>{e.preventDefault();closeModal();manual();museum!.shortcut(name)}:here?e=>{e.preventDefault();closeModal()}:null
   }
   openModal(layouts)
 }
@@ -430,7 +430,11 @@ window.addEventListener('keydown',e=>{
     if (e.key==='+' || e.key==='=') zoom().zoomBy(1.5)
     if (e.key==='-') zoom().zoomBy(1/1.5)
     if (e.key==='0') zoom().reset()
-  }else if(e.key==='Escape') home()
+  }else if(e.key==='Escape'){
+    // In the spiral the visitor stays there: only the caption closes.
+    if(!museum)home()
+    else if(current>=0)museum.unselect()
+  }
   else if(e.key==='Enter' && e.target===canvas && current>=0) inspect()
   else if(e.key==='?') openModal(guide)
 })
@@ -511,13 +515,37 @@ function locationChanged(state:LocationState,collection:Work[]){
 /** Dark letters on a light veil in the white rotunda, except under a storm. */
 let hall=false
 function pale(state?:LocationState){
-  if(state)hall=!state.room
+  if(state)hall=!state.inside
   document.body.toggleAttribute('data-pale',hall && weather.kind!=='storm')
 }
 setLanguage()
 $('museum').inert=true
+function offer(label:Key,action:()=>void,main=false){
+  const choice=document.createElement('button')
+  choice.className=main?'action dark':'action'
+  choice.dataset.t=label
+  choice.textContent=t(label)
+  choice.onclick=action
+  $('splash').append(choice)
+}
+function notice(message:Key){
+  for(const choice of $('splash').querySelectorAll('button'))choice.remove()
+  $('message').dataset.t=message
+  $('message').textContent=t(message)
+}
+// Without any progress for a while, say so. The download goes on.
+let stall=0
+function progress(n:number){
+  $('progress').style.transform='scaleX('+n+')'
+  clearTimeout(stall)
+  if($('message').dataset.t==='slow')notice(spiral?'preparing':'loading')
+  if(n<1)stall=window.setTimeout(()=>{
+    notice('slow')
+    offer('retry',()=>location.reload(),true)
+  },20000)
+}
 async function start(){
-  const hooks={select,manual,inspect,progress:(n:number)=>$('progress').style.transform='scaleX('+n+')',
+  const hooks={select,manual,inspect,progress,
     pass:(midi:number)=>{hush();sing(midi)},
     meet:(seconds:number)=>{wantSound();chant(Math.max(.3,seconds*.7))},
     key:(midi:number,pan:number)=>{hush();wantSound();ambience.play(midi,.7,pan)}}
@@ -534,6 +562,7 @@ async function start(){
     createIndex()
     tour=await startTour(canvas,works,hooks,weather)
   }
+  clearTimeout(stall)
   document.body.dataset.ready='true'
   $('museum').inert=false
   $('splash').setAttribute('aria-hidden','true')
@@ -548,18 +577,17 @@ async function start(){
     }
   } catch { /* Storage is optional. */ }
 }
-start().catch(error=>{
+start().catch(async error=>{
   console.error(error)
+  clearTimeout(stall)
+  if(!works.length&&spiral){
+    // Without the 3D view, the works of the ramp can still be browsed.
+    works=await fetch('/collection/ramp.json').then(r=>r.ok?r.json():[]).catch(()=>[])
+    createIndex()
+  }
   $('splash').classList.add('failed')
-  $('message').textContent=t(works.length?'fallback':'missing')
-  const retry=document.createElement('button')
-  retry.className='action dark'
-  retry.textContent=t(works.length?'list':'retry')
-  retry.onclick=works.length?index:()=>location.reload()
-  $('splash').append(retry)
-  const other=document.createElement('button')
-  other.className='action'
-  other.textContent=t('rooms')
-  other.onclick=rooms
-  $('splash').append(other)
+  notice(works.length?'fallback':'missing')
+  if(works.length)offer('list',index,true)
+  else offer('retry',()=>location.reload(),true)
+  offer('rooms',rooms)
 })

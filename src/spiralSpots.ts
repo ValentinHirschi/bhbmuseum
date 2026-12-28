@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
-import {end,height,outer,pitch,polar,radial,turn} from './spiralPlan'
+import {end,height,outer,pitch,polar,radial,roof,turn} from './spiralPlan'
 
 /** A work on the ramp's wall: angle and height of its centre, outside of its frame, how far it stands off. */
 export type Place={a:number; y:number; w:number; h:number; depth:number}
@@ -22,7 +22,7 @@ const lean=Math.tan(Math.PI/6), below=.20
 /** Under the soffit of the turn above, or on an arm from the high wall of the last turn. */
 export function lampOver({a,y}:Place){
   const arm=a+turn>end
-  const up=arm?y+2.18:height(a+turn)-.43-.21
+  const up=arm?Math.min(y+2.18,roof-.16):height(a+turn)-.43-.21
   return {arm,y:up,r:outer-(up-y+below)*lean}
 }
 
@@ -91,7 +91,8 @@ export const spots=/*glsl*/`
     // A lens framed on the work: even over it, then a soft edge, shorter above the frame.
     vec2 off=vec2(ray.x,dot(ray,vec3(0.,-axis.z,axis.y)))/along*throwing;
     vec2 size=vec2(work.z+.24,-axis.z*work.w+(off.y>0.?.09:.24));
-    float beam=exp(-1.05*pow(dot(off/size,off/size),1.15));
+    // Nothing behind the lens: the ceiling is only a hand away.
+    float beam=along<.03?0.:exp(-1.05*pow(dot(off/size,off/size),1.15));
     vec3 light=normalize(vec3(cos(work.x)*head.x,head.y,-sin(work.x)*head.x)-site);
     float falling=throwing*throwing/dot(ray,ray);
     float grazing=max(0.,dot(m.normal,light))/-axis.z;

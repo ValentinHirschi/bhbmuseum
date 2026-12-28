@@ -54,6 +54,40 @@ try {
   assert.ok(passage[0][0]>-24.78 && passage[0][0]<-24)
   assert.equal(passage[1][1],undefined)
   assert.ok(passage[1][0]<-8.39)
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  // Leaning on the wall is not standing in a doorway: the way on follows the ramp.
+  const along=await page.evaluate(()=>{
+    const {walk,camera}=spirale, canvas=document.getElementById('gallery'), low=[]
+    const key=type=>canvas.dispatchEvent(new KeyboardEvent(type,{key:'z',bubbles:true}))
+    for(let a=3.5;a<15.5;a+=.4){
+      walk.position(a,11.7,a-Math.PI/2+.5,0)
+      key('keydown')
+      for(let i=0;i<40;i++)walk.update(1/60)
+      key('keyup')
+      for(let i=0;i<50;i++)walk.update(1/60)
+      const from=camera.position.clone(),b=walk.a
+      walk.rampTo(b+1.4)
+      low.push(Math.hypot(camera.position.x,camera.position.z))
+      for(let i=0;i<900&&walk.moving;i++){walk.update(1/60);low.push(Math.hypot(camera.position.x,camera.position.z))}
+      if(from.distanceTo(camera.position)<8)low.push(0)
+    }
+    return Math.min(...low)
+  })
+  assert.ok(along>8.4,String(along))
+  // From the back of the plaza to the front, the path goes round the foot of the ramp.
+  const round=await page.evaluate(()=>{
+    const {walk,camera}=spirale,p=camera.position,through=[]
+    for(const s of [-1,1]){
+      walk.shortcut()
+      p.set(s*7.2,1.59,-2)
+      walk.groundTo(p.clone().set(s*11,0,.5))
+      for(let i=0;i<900&&walk.moving;i++){walk.update(1/60);if(p.z<.2&&Math.hypot(p.x,p.z)>7.5)through.push(p.toArray())}
+      if(Math.abs(p.x-s*11)>.1)through.push('short')
+    }
+    return through
+  })
+  assert.deepEqual(round,[])
+  await page.emulateMedia({reducedMotion:'reduce'})
   console.log('ok walls, threshold and parapet')
   for(const name of ['garden','sculpture','music','jewel']){
     await page.click('#rooms')
@@ -157,6 +191,29 @@ try {
   assert.ok(passing.steady && passing.low>8.4 && passing.high<11.7 && passing.seconds<3.5,JSON.stringify(passing))
   assert.ok(passing.there && passing.far<3.5,JSON.stringify(passing))
   await page.emulateMedia({reducedMotion:'reduce'})
+  // Turning the screen frames the work again. Escape closes its caption and nothing else.
+  const framed=()=>page.waitForFunction(()=>Math.abs(Math.hypot(spirale.camera.position.x,spirale.camera.position.z)-spirale.ramp.pose(38,spirale.camera).r)<.001,null,{timeout:4000})
+  await page.setViewportSize({width:430,height:900})
+  await framed()
+  await page.setViewportSize({width:1440,height:900})
+  await framed()
+  const place=await page.evaluate(()=>spirale.walk.a)
+  await page.keyboard.press('Escape')
+  await check(()=>document.getElementById('focus').hidden)
+  await page.keyboard.press('Escape')
+  assert.equal(await page.evaluate(()=>spirale.walk.a),place)
+  // The climb ends over the void. A label opens the sheet of its work.
+  await page.click('#start')
+  await check(()=>Math.abs(spirale.camera.rotation.x+.73)<.001 && spirale.walk.a>21.8)
+  await page.mouse.click(...await page.evaluate(()=>{
+    const {ramp,walk,view}=spirale,{a,y,w,h}=ramp.places[3],b=a-(w/2+.142)/12.3
+    walk.position(a-.12,10,a-Math.PI/2-.1,0)
+    spirale.render()
+    const q=view.position.clone().set(12.28*Math.cos(b),y-Math.min(.34,h/2-.043),-12.28*Math.sin(b)).project(view)
+    return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2]
+  }))
+  await page.waitForSelector('#viewer[open]')
+  await page.click('#viewer [data-close]')
   console.log('ok ramp works')
   await page.click('#lang')
   assert.equal(await page.locator('html').getAttribute('lang'),'en')
@@ -170,6 +227,28 @@ try {
     await page.waitForFunction(k=>spirale.walk.car===k && !spirale.walk.riding &&
       Math.abs(spirale.camera.position.y-1.59-3*k)<.001,k,{timeout:4000})
   }
+  // Looking around during the ride counts at once and leaves nothing for the arrival.
+  await page.emulateMedia({reducedMotion:'no-preference'})
+  await page.evaluate(()=>{const {walk}=spirale;document.getElementById('board').click();for(let i=0;i<900&&walk.locked;i++)walk.update(1/60)})
+  await page.waitForSelector('#stops:not([hidden])')
+  await page.locator('#destinations button').nth(4).click()
+  await page.waitForTimeout(900)
+  const turned=await page.evaluate(()=>spirale.camera.rotation.y)
+  await page.mouse.move(500,450)
+  await page.mouse.down()
+  await page.mouse.move(900,450,{steps:6})
+  await page.mouse.up()
+  await page.waitForTimeout(120)
+  assert.ok(Math.abs(await page.evaluate(()=>spirale.camera.rotation.y)-turned)>.4)
+  const still=await page.evaluate(()=>{
+    const {walk,camera}=spirale
+    for(let i=0;i<1500&&walk.locked;i++)walk.update(1/60)
+    const yaw=camera.rotation.y
+    for(let i=0;i<60;i++)walk.update(1/60)
+    return [yaw,camera.rotation.y,Math.sin(yaw+Math.PI/2)]
+  })
+  assert.ok(Math.abs(still[0]-still[1])<.001 && Math.abs(still[2])<.001,String(still))
+  await page.emulateMedia({reducedMotion:'reduce'})
   console.log('ok lift')
   await page.setViewportSize({width:390,height:844})
   await page.tap('#home')

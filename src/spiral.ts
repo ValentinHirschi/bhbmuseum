@@ -9,7 +9,7 @@ import {rampWorks} from './rampWorks'
 
 const V=T.Vector3, pi=Math.PI
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
-export type LocationState={room?:RoomName; level:number; ride:boolean; busy:boolean; ground:boolean; top:boolean; descend:boolean}
+export type LocationState={room?:RoomName; level:number; inside:boolean; ride:boolean; busy:boolean; ground:boolean; top:boolean; descend:boolean}
 type Hooks=TourHooks & {location:(state:LocationState,works:Work[])=>void}
 const frame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
 
@@ -123,7 +123,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   walk.shortcut()
   function locate(){
     const b=walk.inside()??(visiting?undefined:walk.atDoor())
-    const state:LocationState={room:b?.name,level:walk.landing(),ride:walk.riding,busy:walk.locked,
+    const state:LocationState={room:b?.name,level:walk.landing(),inside:!!walk.inside(),ride:walk.riding,busy:walk.locked,
       ground:walk.a<0,top:walk.a>=bays[bays.length-1].a-.18,descend:walk.a>=end-.2}
     const id=JSON.stringify(state)
     if(id===last)return
@@ -232,6 +232,9 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     }
     dirty=false
   }
+  /** The label beside the frame, near enough to be aimed at. Its hit area is shared with the work. */
+  const onCard=({uv,distance}:T.Intersection,width?:number)=>
+    !!width && distance<5 && (uv!.x-.5)*(width+.29)+.104>width/2+.02
   function hit(x:number,y:number){
     const rect=canvas.getBoundingClientRect()
     coords.set(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height)
@@ -248,26 +251,33 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
       const art=localRay.intersectObjects(r.hitBoxes,false)[0]
       const strings=r.cello?.hit(localRay)
       if(strings && (!art||strings.distance<art.distance))return {r,strings}
-      if(art)return {r,index:art.object.userData.i as number}
+      if(art){
+        const index=art.object.userData.i as number
+        return {r,index,card:onCard(art,r.paintings[index-r.offset]?.frame.userData.width)}
+      }
       const q=localRay.ray.intersectPlane(new T.Plane(new V(0,1,0),0),new V())
       if(q && Math.abs(q.x)<r.R.x && Math.abs(q.z)<r.R.z)return {r,point:b.world(q)}
       if(!walk.inside())return {r,point:b.world(b.edge.clone().addScaledVector(b.inward,1.25))}
     }
     const work=!walk.inside() && ray.intersectObjects(ramp.hitBoxes,false)[0]
-    if(work && !(hall && hall.distance<work.distance-.06))return {work:work.object.userData.i as number}
+    if(work && !(hall && hall.distance<work.distance-.06)){
+      const i=work.object.userData.i as number
+      return {work:i,card:onCard(work,ramp.places[i].w)}
+    }
     const b=walk.inside()
     if(b && !ray.intersectObject(rooms[b.level-1].mesh,false).length)return {}
     return {hall}
   }
   function tap(x:number,y:number){
     if(walk.locked||walk.riding)return
-    const {r,index,strings,point,hall,work}=hit(x,y)
+    const {r,index,strings,point,hall,work,card}=hit(x,y)
     if(work!==undefined){
       if(visiting && work===selected)hooks.inspect()
       else{
         visiting=true
         locate()
         hooks.select(work)
+        if(card)hooks.inspect()
       }
     }else if(r){
       if(point)walk.floor(r.b,point)
@@ -284,7 +294,10 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
         }
       }else if(index!==undefined){
         if(index===selected)hooks.inspect()
-        else hooks.select(index)
+        else{
+          hooks.select(index)
+          if(card)hooks.inspect()
+        }
       }
     }else if(hall){
       const {object,point:q}=hall
@@ -329,7 +342,10 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   }
 
   let previous=performance.now(),force=false
-  window.addEventListener('resize',resize)
+  window.addEventListener('resize',()=>{
+    resize()
+    if(selected>=0)go(selected,true)
+  })
   canvas.addEventListener('webglcontextrestored',()=>{
     building.lift?.invalidate()
     for(const room of rooms){
@@ -348,7 +364,8 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     if(moving)listen()
     let active=false
     if(enabled)for(const r of rooms){
-      if(r.weather.update(dt)||r.cello?.update(dt))active=true
+      const sky=r.weather.update(dt),strings=r.cello?.update(dt)
+      if(sky||strings)active=true
     }
     if(moving||dirty||active||force){
       building.update(reduced.matches?0:dt,weather)
@@ -373,6 +390,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     setWeather(w:Weather){weather=w;for(const r of rooms)r.weather.set(w);dirty=true},
     shortcut(name:RoomName){walk.shortcut(bays.find(b=>b.name===name));dirty=true;locate()},
     climb(){walk.climb();dirty=true},
+    unselect(){walk.stop();dirty=true},
     leave(){walk.leave();dirty=true},
     board(){walk.board(walk.landing());dirty=true},
     ride(k:number){walk.ride(k);dirty=true},

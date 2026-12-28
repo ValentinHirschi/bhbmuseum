@@ -380,5 +380,12 @@ export function createWalk(
     yaw = pose.y
     pitch = pose.x
   }
-  return { update, go, walkTo, setEnabled, dispose, moving, sync, reset }
+  /** Take what was dragged or scrolled while something else moved the camera. */
+  function pull() {
+    const drag = { pan, tilt }
+    pan = tilt = 0
+    scroll.set(0, 0)
+    return drag
+  }
+  return { update, go, walkTo, setEnabled, dispose, moving, sync, reset, pull }
 }

@@ -39,8 +39,17 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     next=[]
     manual()
   }
+  /** The eye returns to its usual height within a few steps of a work hung higher or lower. */
   function slide(dx:number,dz:number){
-    if(locked || riding)return 0
+    const b=nearest(), distance=Math.hypot(dx,dz)
+    if(locked || riding || !distance)return 0
+    const level=b && (onBridge || b.depth(p)>-1.22 && Math.abs(b.span(p))<b.door.width/2)
+    const rise=p.y-eye-(a<0?0:level?b.y:height(a))
+    const correction=steps(dx,dz)
+    p.y+=rise*Math.exp(-2.4*distance)
+    return correction
+  }
+  function steps(dx:number,dz:number){
     const count=Math.ceil(Math.hypot(dx,dz)/.04)
     let correction=0
     for(let i=0;i<count;i++){
@@ -59,7 +68,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
           continue
         }
         if(q.z<.25 && q.x<=minimum && radius(q)>inner-.31){
-          if(p.z>=.25 || radius(p)>inner-.309)q.z=.25
+          if(p.z>=.25 || radius(p)>inner-.309)q.z=Math.max(q.z,Math.min(.25,p.z))
           else q.copy(polar(angle(q),inner-.31,eye))
         }
         p.copy(polar(angle(q),Math.min(radius(q),maximum),eye))
@@ -163,6 +172,13 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     },yaw,tilt)
   }
   function along(to:number,r:number,yaw?:number,tilt=.045){
+    // From the very top to the plaza would take a minute: leave only the last stretch.
+    if(Math.abs(to-a)>3.5*pi){
+      const start=to+Math.sign(a-to)*2.6
+      camera.rotation.y+=start-Math.max(a,0)
+      a=start
+      p.copy(polar(a,radius(p),height(a)+eye))
+    }
     const start=Math.max(a,0),from=radius(p),change=to-start
     const distance=Math.hypot(change*lane,r-from)
     const heading=to+(change<0?pi-.17:.17)
@@ -213,7 +229,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     if(b && inside()){
       steps.push(()=>roomMove(b,b.edge.clone().setY(eye),b.edge.clone().sub(b.inward).setY(eye)))
     }
-    if(b && (inside() || radius(p)>maximum || onBridge)){
+    if(b && (inside() || radius(p)>maximum+.01 || onBridge)){
       steps.push(()=>{
         const from=p.clone()
         animate(.25+Math.abs(radius(p)-lane)/3,t=>{
@@ -246,6 +262,9 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     if(lift && gap(dest,shaft)<.4)return
     const steps=exitSteps()
     if(a>=0)steps.push(()=>along(0,lane,pi,0))
+    // From the back of the plaza to the front, go round the foot of the ramp.
+    else if(p.z<.35 && radius(p)<=inner && radius(dest)>inner)
+      steps.push(()=>plaza(new V(Math.sign(dest.x)*5,eye,1.2),camera.rotation.y))
     if(dest.z<.35 && dest.x<inner && (a>=0 || radius(p)>inner))
       steps.push(()=>{a=-1;plaza(new V(Math.sign(dest.x)*5,eye,1.2),pi/2)})
     sequence(...steps,()=>{a=-1;plaza(dest,camera.rotation.y)})
@@ -273,9 +292,22 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
   }
   function climb(){
     const b=bays.find(item=>item.a>a+.18)
-    if(!b){rampTo(a>=end-.2?bays[bays.length-1].a:end-.16);return}
+    if(!b && a>=end-.2){rampTo(bays[bays.length-1].a);return}
     stop()
+    if(!b){
+      if(locked||riding)return
+      sequence(...toRamp(),()=>a<end-.9?along(end-.75,lane):advance(),summit)
+      return
+    }
     sequence(...toRamp(),()=>along(b.a,lane),()=>line(polar(b.a,sill-.17,b.y+eye),b.a-pi/2,-.04))
+  }
+  /** The end of the climb: at the parapet, looking down on the whole spiral. */
+  function summit(){
+    const start=a,from=radius(p),to=end-.16
+    animate(2.6,t=>{
+      a=lerp(start,to,t)
+      return polar(a,lerp(from,inner+.66,t),height(a)+eye)
+    },to+1.72,-.73)
   }
 
   function leave(){
@@ -285,18 +317,29 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     sequence(...exitSteps(),()=>along(b.a+.22,lane,b.a+.44,-.075))
   }
   function moveCar(k:number,passenger:boolean){
-    const start=car, from=p.clone(), yaw=camera.rotation.y
+    const start=car, from=p.clone()
+    const spin=wrap(k*pi-pi/2-camera.rotation.y), dip=-.07-camera.rotation.x
+    let last=0
     phase(.45+Math.abs(k-start)*1.08,t=>{
       car=lerp(start,k,t)
       lift!.set(car*pitch,0)
       if(passenger){
         p.copy(from).setY(eye+car*pitch)
-        camera.rotation.set(-.07,yaw+wrap(k*pi-pi/2-yaw)*t,0,'YXZ')
-        controls.sync()
+        look(spin*(t-last),dip*(t-last))
+        last=t
       }
     })
   }
-  const gates=(open:boolean)=>()=>phase(.42,t=>lift!.set(car*pitch,open?t:1-t))
+  /** The visitor's own drags add to the slow turn of the ride. */
+  function look(yaw=0,tilt=0){
+    const drag=controls.pull()
+    camera.rotation.set(clamp(camera.rotation.x+tilt+drag.tilt,-1.48,1.48),camera.rotation.y+yaw+drag.pan,0,'YXZ')
+    controls.sync()
+  }
+  const gates=(open:boolean)=>()=>phase(.42,t=>{
+    lift!.set(car*pitch,open?t:1-t)
+    if(riding)look()
+  })
   function board(k:number){
     if(!lift||k<0||locked||riding)return
     stop()
@@ -311,6 +354,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     if(car!==k)steps.push(gates(false),()=>moveCar(k,false),gates(true))
     sequence(...steps,()=>line(new V(0,k*pitch+eye,0),yaw),()=>{
       riding=true;locked=false;onBridge=false
+      controls.pull()
     })
   }
   function ride(k:number){
@@ -320,6 +364,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     if(car!==k)steps.push(gates(false),()=>moveCar(k,true),gates(true))
     sequence(...steps,()=>line(polar(k*pi,k?lane:3.6,k*pitch+eye),k*pi-pi/2,-.025),()=>{
       riding=false;locked=false;a=k?k*pi:-1
+      controls.pull()
     })
   }
   function reset(){
@@ -369,7 +414,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     camera.rotation.set(tilt,yaw,0,'YXZ')
     controls.sync()
   }
-  return {controls,update,climb,leave,rampTo,visit,groundTo,enter,floor,shortcut,board,ride,atDoor,inside,landing,position,opening,
+  return {controls,update,stop,climb,leave,rampTo,visit,groundTo,enter,floor,shortcut,board,ride,atDoor,inside,landing,position,opening,
     get a(){return a},get riding(){return riding},get locked(){return locked},get car(){return car},
     get moving(){return !!animation||controls.moving()}}
 }
