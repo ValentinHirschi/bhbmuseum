@@ -215,6 +215,41 @@ try {
   await page.waitForSelector('#viewer[open]')
   await page.click('#viewer [data-close]')
   console.log('ok ramp works')
+  // Across the void the rooms stay still: moving the eye by a tenth of a millimetre
+  // changes edges, never whole patches of a wall.
+  await page.click('#weather')
+  await page.click('[data-weather=storm]')
+  await page.click('#weather')
+  const patches=await page.evaluate(()=>{
+    const {camera,view,walk,rooms}=spirale, canvas=document.getElementById('gallery'), w=900, h=600
+    const ctx=new OffscreenCanvas(w,h).getContext('2d',{willReadFrequently:true}), fov=camera.fov
+    const grab=()=>{
+      spirale.render()
+      ctx.drawImage(canvas,(canvas.width-w)/2,(canvas.height-h)/2,w,h,0,0,w,h)
+      return ctx.getImageData(0,0,w,h).data
+    }
+    const found=[]
+    for(const [level,a] of [[1,.5],[1,6],[2,5.2],[2,9],[3,8.2],[3,12],[4,9.7],[4,10.5]]){
+      const {b}=rooms[level-1], door=b.origin.clone().setY(b.y+1.55)
+      walk.rampTo(a,8.5)
+      camera.fov=2.3*Math.atan(1.9/camera.position.distanceTo(door))*180/Math.PI
+      camera.updateProjectionMatrix()
+      camera.lookAt(door)
+      const one=grab()
+      if(!spirale.visible.has(rooms[level-1]))found.push(`${b.name} unseen from ${a}`)
+      camera.position.addScalar(.0002)
+      const two=grab(), moved=(x,y)=>[0,1,2].some(c=>Math.abs(one[4*(y*w+x)+c]-two[4*(y*w+x)+c])>9)
+      let solid=0
+      for(let y=1;y<h-1;y+=2)for(let x=1;x<w-1;x+=2)
+        if(moved(x,y)&&moved(x-1,y)&&moved(x+1,y)&&moved(x,y-1)&&moved(x,y+1))solid++
+      if(solid>25)found.push(`${b.name} from ${a}: ${solid}`)
+    }
+    camera.fov=fov
+    camera.updateProjectionMatrix()
+    return found
+  })
+  assert.deepEqual(patches,[])
+  console.log('ok far rooms')
   await page.click('#lang')
   assert.equal(await page.locator('html').getAttribute('lang'),'en')
   await page.click('#weather')

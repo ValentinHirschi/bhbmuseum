@@ -13,8 +13,8 @@ export type LocationState={room?:RoomName; level:number; inside:boolean; ride:bo
 type Hooks=TourHooks & {location:(state:LocationState,works:Work[])=>void}
 const frame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
 
-// Keep primary and secondary passes in one depth buffer. The stencil restricts
-// the second sky and the artwork to the uncovered part of a real doorway.
+// The stencil restricts the second sky and the artwork to the uncovered part of
+// a real doorway. Each pass beyond a doorway starts from a clean depth there.
 function portal(scene:T.Scene){
   const materials=new Set<T.Material>()
   scene.traverse(obj=>{
@@ -37,9 +37,16 @@ function opening(b:Bay){
   mesh.position.copy(b.origin).y+=b.door.height/2
   mesh.updateMatrixWorld()
   const box=new T.Box3().setFromObject(mesh)
+  // Once the opening is cut, push its depth back to infinity: exactly 1, as the sky lies there too.
+  const wipe=new T.Mesh(mesh.geometry,new T.ShaderMaterial({side:T.DoubleSide,colorWrite:false,depthFunc:T.AlwaysDepth,
+    stencilWrite:true,stencilFunc:T.EqualStencilFunc,
+    vertexShader:'void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:'void main(){gl_FragColor=vec4(0.);gl_FragDepth=1.;}'}))
+  wipe.renderOrder=1
+  mesh.add(wipe)
   const mask=new T.Scene()
   mask.add(mesh)
-  return {box,mask,mesh}
+  return {box,mask,mesh,wipe}
 }
 
 export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:Weather,withLift:boolean){
@@ -157,9 +164,23 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     }
     return false
   }
-  function drawHall(id=0){
+  // What lies beyond a doorway cannot be nearer than the doorway. Starting the
+  // depth range there keeps surfaces a millimetre apart distinct across the void.
+  const ahead=new V(),corner=new V()
+  function beyond(b:Bay,camera:T.PerspectiveCamera){
+    view.getWorldDirection(ahead)
+    let away=Infinity
+    for(const up of [0,b.door.height])for(const side of [-.5,.5])
+      away=Math.min(away,corner.copy(b.origin).setY(b.y+up).setZ(b.origin.z+side*b.door.width).sub(view.position).dot(ahead))
+    camera.near=Math.max(view.near,away*.98)
+    camera.updateProjectionMatrix()
+  }
+  const outside=view.clone()
+  function drawHall(id=0,from?:Bay){
     maskHall(id)
-    renderer.render(building.scene,view)
+    outside.copy(view)
+    if(from)beyond(from,outside)
+    renderer.render(building.scene,outside)
   }
   function drawRoom(r:typeof rooms[number],id=0){
     visible.add(r)
@@ -167,16 +188,17 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     r.local.copy(view)
     r.local.position.copy(r.b.local(view.position))
     r.local.rotation.y-=r.b.rot
+    if(id)beyond(r.b,r.local)
     renderer.render(r.scene,r.local)
   }
   // Looking out of a room, the opposite galleries may be visible through
   // two successive openings. Reserve the high stencil bit for the first cut.
   const fromRoom=128
-  function through(r:typeof rooms[number],id:number,within=false){
+  function through(r:typeof rooms[number],id:number,camera:T.Camera,within=false){
     r.mesh.material.stencilFunc=within?T.EqualStencilFunc:T.AlwaysStencilFunc
     r.mesh.material.stencilFuncMask=within?fromRoom:255
-    r.mesh.material.stencilRef=id
-    renderer.render(r.mask,view)
+    r.mesh.material.stencilRef=r.wipe.material.stencilRef=id
+    renderer.render(r.mask,camera)
   }
   function opposite(inside:Bay){
     const p=view.position
@@ -188,7 +210,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
       if(T.MathUtils.lerp(p.y,b.y,t)>inside.y+inside.door.height ||
          T.MathUtils.lerp(p.y,b.y+b.door.height,t)<inside.y || !exposed(b))continue
       r.mesh.position.x=b.origin.x
-      through(r,fromRoom+b.level,true)
+      through(r,fromRoom+b.level,outside,true)
       drawRoom(r,fromRoom+b.level)
     }
   }
@@ -196,6 +218,9 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     locate()
     view.copy(camera)
     view.fov+=(camera.aspect<.9?4:7)*walk.opening()
+    // Nobody comes within 23 cm of a surface, except when crossing the plane of a doorway.
+    const tall=Math.tan(view.fov*pi/360), door=Math.min(...bays.map(b=>Math.abs(b.depth(camera.position))))
+    view.near=T.MathUtils.clamp(.95*door/Math.hypot(1,tall,tall*view.aspect),camera.near,.06)
     view.updateProjectionMatrix()
     // Lean over the rail when looking down into the void. Feet remain on the
     // ramp and the eye stays above the solid cap, clear of the 1.07 m edge.
@@ -224,9 +249,9 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
       if(!frustum.intersectsBox(box) && Math.abs(b.depth(camera.position))>.04)continue
       // Keep the aperture just beyond the near plane during the crossing.
       mesh.position.x=b.origin.x+Math.sign(b.origin.x)*(inside?-1:1)*Math.max(0,.032-Math.abs(b.depth(camera.position)))
-      through(r,inside?fromRoom:b.level)
+      through(r,inside?fromRoom:b.level,view)
       if(inside){
-        drawHall(fromRoom)
+        drawHall(fromRoom,inside)
         opposite(inside)
       }else drawRoom(r,b.level)
     }
