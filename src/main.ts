@@ -150,6 +150,7 @@ function setWeather(kind:Kind,clouds:number){
   weather.cover=clouds
   if(clouds)cloudy=clouds
   tour?.setWeather({...weather})
+  pale()
   saveAmbience()
 }
 for(const b of skies)b.onclick=()=>{
@@ -503,8 +504,15 @@ function locationChanged(state:LocationState,collection:Work[]){
     $('grid').replaceChildren()
     createIndex()
   }
+  pale(state)
   signage(state)
   setLanguage()
+}
+/** Dark letters on a light veil in the white rotunda, except under a storm. */
+let hall=false
+function pale(state?:LocationState){
+  if(state)hall=!state.room
+  document.body.toggleAttribute('data-pale',hall && weather.kind!=='storm')
 }
 setLanguage()
 $('museum').inert=true

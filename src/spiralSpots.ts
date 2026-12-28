@@ -15,7 +15,7 @@ const uniforms={hung:{value:hung},lamp:{value:1}}
 export const spotUniforms=()=>uniforms
 /** The eye opens as the sky darkens, and the lamps count for more. */
 export function dimSpots(daylight:number){
-  uniforms.lamp.value=1+1.7*(1-daylight)
+  uniforms.lamp.value=1+.8*(1-daylight)
 }
 
 const lean=Math.tan(Math.PI/6), below=.20
@@ -106,5 +106,5 @@ export const spots=/*glsl*/`
     // What the wall and the work send back to the floor beside them.
     vec2 pool=vec2(p.x/(work.z+.9),(p.y+1.5)/1.1);
     level+=.10*exp(-dot(pool,pool)-1.1*p.z);
-    return vec3(1.,.915,.80)*level*lamp*.095;
+    return vec3(1.,.915,.80)*level*lamp*.19;
   }`

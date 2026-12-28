@@ -95,8 +95,8 @@ export const matter=/*glsl*/`
     float soffit=smoothstep(.45,.93,-n.y);
     vec2 slope=(.054*(swell.rg*turn)+.094*blade.rg)*(1.-.47*soffit)
       +.23*sand.rg*(1.-.47*cap);
-    vec3 colour=vec3(1.,.998,.991)+vec3(.035,.014,-.013)*swell.b;
-    colour+=(vec3(.043,.034,.021)*blade.b+.096*sand.b)*(1.-.36*cap-.44*soffit);
+    vec3 colour=vec3(1.,.998,.991)+vec3(.014,.0056,-.0052)*swell.b;
+    colour+=(vec3(.034,.031,.027)*blade.b+.096*sand.b)*(1.-.36*cap-.44*soffit);
     float rough=.86-.16*cap+.065*soffit-.14*blade.b-.09*sand.b;
     return Matter(colour,relief(n,u*slope.x+v*slope.y),min(.98,rough));
   }

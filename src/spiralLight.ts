@@ -45,7 +45,7 @@ export function lightWeather(uniforms:Record<'sun'|'daylight',IUniform<number>>&
   // The eye adapts to a storm, and slate clouds take the warmth away.
   uniforms.gloom.value.set(1-.035*cover-.08*storm,1-.008*cover-.045*storm,1+.018*cover)
   // A white sky is brighter than a blue one, and makes up for part of the lost sun.
-  return uniforms.daylight.value=1+.45*cover-.88*storm
+  return uniforms.daylight.value=1+.45*cover-.74*storm
 }
 
 /** Load the baked maps. Three's loading manager waits for them like for any texture. */
@@ -103,10 +103,10 @@ export const daylight=/*glsl*/`
 
   // The balance of the photograph. In the bake, 1 is the brightness of the sky itself.
   // MIDTONE sets how bright an average wall prints, CONTRAST how far shade falls from it.
-  const float CONTRAST=1.15, MIDTONE=.0255;
-  const vec3 SUN=vec3(.45,.424,.385), SUN_BOUNCE=vec3(.65,.62,.575);
+  const float CONTRAST=1.8, MIDTONE=.0033;
+  const vec3 SUN=vec3(.6,.561,.504), SUN_BOUNCE=vec3(.65,.62,.575);
   // The stone of the floors, next to the white of the walls.
-  const vec3 PALE=vec3(.955,.92,.86);
+  const vec3 PALE=vec3(.80,.778,.74);
 
   // The plan's ramp: level landings every half turn, eased slopes in between.
   float climb(float a){
@@ -129,7 +129,8 @@ export const daylight=/*glsl*/`
     float rise=${n(oculus.curb)}+max(0.,${n(oculus.radius)}-r)*${n(oculus.slope)}-site.y;
     q=site.xz+SLANT*rise;
     r=length(q);
-    float b=.01+.005*rise;
+    // Half the true blur of the sun, so that the wheel of the skylight still reads on the plaza.
+    float b=.01+.0026*rise;
     // The aperture is a short tube, the sun has to clear both of its ends.
     float lit=1.-smoothstep(${n(oculus.radius)}-b,${n(oculus.radius)}+b,r);
     vec2 low=site.xz+SLANT*(${n(roof+.5)}-site.y);
@@ -177,7 +178,7 @@ export const daylight=/*glsl*/`
   // From the light of the bake to the screen: the shoulder of a photographic print. The
   // exposure follows the visitor a little, as an eye does, from the plaza up to the skylight.
   vec3 develop(vec3 light){
-    float open=mix(1.1,.66,smoothstep(1.,22.,cameraPosition.y));
+    float open=mix(.72,.54,smoothstep(1.,22.,cameraPosition.y));
     vec3 x=pow(max(light,vec3(0.))*open,vec3(CONTRAST));
     return x/(x+MIDTONE);
   }

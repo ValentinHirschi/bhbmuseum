@@ -12,3 +12,27 @@
  #lift-tools{top:calc(max(env(safe-area-inset-top),18px) + 50px);flex-direction:column;align-items:start}
  #lift-tools button{min-height:38px}
 }
+
+/* The rotunda is white: a light veil and dark letters leave its light alone. */
+[data-spiral] .vignette::before{content:'';position:absolute;inset:0;opacity:0;transition:opacity .5s;background:linear-gradient(180deg,#f7f5f07a,#f7f5f000 15%,#f7f5f000 80%,#f7f5f080 100%)}
+[data-spiral] .vignette{transition:background-color .5s}
+[data-pale] .vignette{background:none}
+[data-pale] .vignette::before{opacity:1}
+[data-spiral] :is(#topbar,.footer,.glass,.action){transition:color .4s,background-color .4s,border-color .4s,transform .22s,box-shadow .22s}
+[data-pale] :is(#topbar,.footer){color:var(--ink)}
+[data-pale] :is(.brand,.room-name,.caption,.hints){text-shadow:0 0 16px #f7f5f0,0 0 4px #f7f5f099}
+[data-pale] .artist{border-color:#27282055}
+[data-pale] .hints>span+span{border-color:#27282040}
+[data-pale] #caption-meta{color:var(--ink)}
+[data-pale] .glass{background:#fbfaf7b8;border-color:#27282021;color:var(--ink)}
+[data-pale] #stops{background:#fbfaf7d9}
+[data-pale] #destinations button{border-color:#27282026}
+[data-pale] #museum .action{background:var(--ink);color:var(--paper)}
+[data-pale] #variant .switch{background:#27282038}
+[data-pale] #variant[aria-checked=true] .switch{background:var(--ink)}
+[data-pale] #variant[aria-checked=true] .switch::before{background:white}
+@media(hover:hover){
+ [data-pale] .glass:hover{background:#fff;border-color:#27282050}
+ [data-pale] #museum .action:hover{background:#3b3c33}
+}
+@media(prefers-reduced-motion:reduce){[data-spiral] :is(.vignette,.vignette::before,#topbar,.footer,.glass,.action){transition:none}}
