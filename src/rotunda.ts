@@ -1,60 +1,116 @@
 import * as T from 'three'
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {createSky} from './sky'
-import {bays,end,height,inner,outer,pitch,polar,radius,roof,sill,tangent,turn} from './spiralPlan'
+import {bays,end,height,inner,outer,pitch,polar,radial,roof,sill,tangent,turn} from './spiralPlan'
 import type {Weather} from './weather'
 import {elevator} from './elevator'
 import {matter,matterUniforms} from './spiralMatter'
-import {daylight,daylightUniforms,lightWeather} from './spiralLight'
+import {atlas,band,canopy,column,daylight,daylightUniforms,floorRow,glazing,lightWeather,loadLight,oculus,
+  plaza,plazaReach,rows,slant,small,wallRow,type Chart} from './spiralLight'
 import {spots,spotUniforms} from './spiralSpots'
 
 const V=T.Vector3, pi=Math.PI, up=new V(0,1,0)
-// Shading sampled along the moulded section. Keep the edge highlights narrow
-// even where the rise eases out into a level landing.
-type Point=[T.Vector3, number, number?]
-class Strips {
+/** A corner of a section: radius, height, its row in the atlas, and the radius that rounds it. */
+type Corner=[r:number,y:number,row:number,round?:number]
+/** A point of the finished section with its normal, in the plane of the section. */
+type Edge={r:number,y:number,row:number,nr:number,ny:number}
+
+/** Rounds the corners. Each pair of edges is one face, flat or part of a fillet. */
+function profile(corners:Corner[]){
+  const edges:Edge[]=[]
+  const ways=corners.slice(1).map(([r,y],i)=>{
+    const dr=r-corners[i][0], dy=y-corners[i][1], length=Math.hypot(dr,dy)||1
+    return {r:dr/length,y:dy/length,length}
+  })
+  // The air is on the left of the section, all the way round.
+  const at=(r:number,y:number,row:number,d:{r:number,y:number})=>({r,y,row,nr:-d.y,ny:d.r})
+  let from=at(corners[0][0],corners[0][1],corners[0][2],ways[0])
+  for(let i=1;i<corners.length;i++){
+    const [r,y,row,round=0]=corners[i], before=ways[i-1], after=ways[i]
+    const bend=after?Math.atan2(before.r*after.y-before.y*after.r,before.r*after.r+before.y*after.y):0
+    if(!round||!after){
+      edges.push(from,at(r,y,row,before))
+      if(after)from=at(r,y,row,after)
+      continue
+    }
+    const cut=Math.min(round*Math.tan(Math.abs(bend)/2),before.length*.49,after.length*.49)
+    const radius=cut/Math.tan(Math.abs(bend)/2)
+    const rowAt=(k:number,way:number)=>row+(corners[k][2]-row)*cut/way
+    const start=[r-before.r*cut,y-before.y*cut,rowAt(i-1,before.length)]
+    const stop=rowAt(i+1,after.length)
+    edges.push(from,from=at(start[0],start[1],start[2],before))
+    const steps=Math.max(2,Math.ceil(Math.abs(bend)/.2)), side=Math.sign(bend)
+    const cr=start[0]-before.y*radius*side, cy=start[1]+before.r*radius*side
+    for(let j=1;j<=steps;j++){
+      const t=bend*j/steps, d={r:before.r*Math.cos(t)-before.y*Math.sin(t),y:before.r*Math.sin(t)+before.y*Math.cos(t)}
+      const next=at(cr+d.y*radius*side,cy-d.r*radius*side,start[2]+(stop-start[2])*j/steps,d)
+      edges.push(from,next)
+      from=next
+    }
+  }
+  return edges
+}
+
+export class Strips {
   positions:number[]=[]
-  tones:number[]=[]
   normals:number[]=[]
   uvs:number[]=[]
+  /** Where each vertex reads the baked light, in texels of the atlas. */
+  texels:number[]=[]
   indices:number[]=[]
-  /**
-   * a and b lie on one edge along the run, d and c on the next edge of the section.
-   * v is the distance in metres across the section at each edge. Give the two stations
-   * for a curved face, so that its normals turn smoothly around the drum.
-   */
-  quad(a:Point,b:Point,c:Point,d:Point,v=[0,d[0].distanceTo(a[0])],stations?:[number,number]){
-    const i=this.positions.length/3
-    const n=new V().crossVectors(b[0].clone().sub(a[0]).add(c[0]).sub(d[0]),d[0].clone().sub(a[0]).add(c[0]).sub(b[0])).normalize()
-    const mid=stations?(stations[0]+stations[1])/2:0
-    for(const [k,[p,value,sun=0]] of [a,b,c,d].entries()){
-      this.positions.push(...p.toArray())
-      this.tones.push(value,sun)
-      const at=stations?.[Number(k===1||k===2)]
-      this.normals.push(...(at===undefined?n:n.clone().applyAxisAngle(up,at-mid)).toArray())
-      this.uvs.push(at===undefined?(k===1||k===2?a[0].distanceTo(b[0]):0):at*radius(p),v[Number(k>1)])
+  vertex(p:T.Vector3,n:T.Vector3,run:[number,number],texel:[number,number]){
+    this.positions.push(p.x,p.y,p.z)
+    this.normals.push(n.x,n.y,n.z)
+    this.uvs.push(...run)
+    this.texels.push(...texel)
+  }
+  /** Four corners in turn, seen from the side of the normal in any order. */
+  face(corners:T.Vector3[],n:T.Vector3,texels:[number,number][],runs?:[number,number][]){
+    const i=this.positions.length/3, [a,b,c,d]=corners
+    const w=a.distanceTo(b), h=a.distanceTo(d)
+    const run:[number,number][]=runs??[[0,0],[w,0],[w,h],[0,h]]
+    corners.forEach((p,k)=>this.vertex(p,n,run[k],texels[k]))
+    const facing=new V().crossVectors(b.clone().sub(a),c.clone().sub(a)).dot(n)>0
+    this.indices.push(...(facing?[i,i+1,i+2,i,i+2,i+3]:[i,i+2,i+1,i,i+3,i+2]))
+  }
+  /** Sweep a section between two angles. 'slope' tilts the normals with the rise of the ramp. */
+  sweep(a:number,b:number,section:(t:number)=>Edge[],texel:(t:number,row:number)=>[number,number],slope:(t:number)=>number=()=>0){
+    const sides=[a,b].map(t=>({t,edges:section(t),tilt:slope(t)}))
+    let v=0
+    for(let j=0;j<sides[0].edges.length;j+=2){
+      const i=this.positions.length/3
+      const {edges}=sides[0], length=Math.hypot(edges[j+1].r-edges[j].r,edges[j+1].y-edges[j].y)
+      for(const {t,edges,tilt} of sides)for(const k of [0,1]){
+        const e=edges[j+k], n=radial(t).multiplyScalar(e.nr).setY(e.ny)
+        n.addScaledVector(tangent(t),-e.ny*tilt/Math.max(e.r,1)).normalize()
+        this.vertex(polar(t,e.r,e.y),n,[t*e.r,v+k*length],texel(t,e.row))
+      }
+      this.indices.push(i,i+3,i+2,i,i+1,i+3)
+      v+=length
     }
-    this.indices.push(i,i+1,i+2,i,i+2,i+3)
   }
   mesh(material:T.Material){
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3))
-    g.setAttribute('tone',new T.Float32BufferAttribute(this.tones,2))
     g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3))
     g.setAttribute('uv',new T.Float32BufferAttribute(this.uvs,2))
+    // Painted parts are negative, recesses keep the light of their neighbour above 1.
+    g.setAttribute('where',new T.Float32BufferAttribute(this.texels.map((v,i)=>i%2?
+      this.texels[i-1]<0?v:v/atlas.height : v<0?-1:v>=deep?2+(v-deep)/atlas.width:v/atlas.width),2))
     g.setIndex(this.indices)
     return new T.Mesh(g,material)
   }
 }
+/** Added to a texel's column: a fine recess, much darker than the surface next to it. */
+const deep=10000
 
 const vertexShader=/*glsl*/`
-  attribute vec2 tone;
+  attribute vec2 where;
   varying vec2 light;
   varying vec3 site;
   varying vec3 facing;
   varying vec2 run;
   void main(){
-    light=tone;
+    light=where;
     site=position;
     facing=normal;
     run=uv;
@@ -77,164 +133,238 @@ const fragmentShader=/*glsl*/`
   ${spots}
   void main(){
     vec3 view=normalize(cameraPosition-site);
-    // Every surface is the skin of a solid, so the visible side faces the visitor.
     vec3 n=normalize(facing);
-    if(dot(n,view)<0.)n=-n;
     Matter m=matter(site,run,n);
     vec3 colour=m.albedo*(incoming(site,n,m,light)+spots(site,n,m))+mirrored(site,view,m);
     // Soft roll-off through the brightest part of a sun patch.
     colour=min(colour,vec3(.89))+.115*(1.-exp(-max(vec3(0.),colour-.89)*8.695));
-    colour+=(hash(gl_FragCoord.xy)-.5)*.011;
+    // Break the last bit of the screen: these whites are large and smooth.
+    colour+=(hash(gl_FragCoord.xy)+hash(gl_FragCoord.yx+71.3)-1.)*.0045;
     gl_FragColor=vec4(colour,1.);
   }`
 
-export function rotunda(withLift:boolean){
-  const scene=new T.Scene()
-  const sky=createSky(scene,[-3,24,2.28])
-  const uniforms={...matterUniforms(),...daylightUniforms(),...spotUniforms()}
-  const plaster=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide})
-  const stone=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide,defines:withLift?{STONE:1,SHAFT:1}:{STONE:1}})
+// The depth of the shadow gap at the foot of the wall, and its height.
+const recess=.018, gapHeight=.022
+// The guard and the edge of the slab are one face that leans into the void as it rises.
+const lean=(y:number)=>inner-y*.13/1.07
+
+/** All the masonry of the rotunda. tools/bake_rotunda.mjs reads the same strips. */
+export function masonry(withLift:boolean){
   const wall=new Strips(), floor=new Strips(), ground=new Strips(), reveals=new Strips()
-  const ramp=new Strips()
+  const ramp=new Strips(), bars=new Strips()
+  const openings:{level:number,corners:number[][]}[]=[]
+  // Charts for the small flat faces, packed on shelves.
+  let shelf:{x:number,y:number}={...small}
+  function chart(w:number,h:number):[number,number][]{
+    if(shelf.x+w>atlas.width-4)shelf={x:small.x,y:shelf.y+44}
+    const {x,y}=shelf
+    shelf.x+=w+4
+    return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]]
+  }
   // Add exact sample stations at both jambs, and at each break in the parapet.
   const angles=new Set<number>()
   const count=Math.round(end/pi)
   const join=Math.asin(.95/inner)
+  const half=(k:number)=>Math.asin((bays[k-1]?.door.width??2.4)/2/outer)
   for(let i=-180;i<=180*count;i++)angles.add(pi*(i/180))
   for(let k=1;k<=count;k++){
-    const delta=Math.asin((bays[k-1]?.door.width??2.4)/2/outer)
     for(const sign of [-1,1]){
-      angles.add(k*pi+sign*delta)
+      if(k<count)angles.add(k*pi+sign*half(k))
       if(withLift && k<=bays.length)angles.add(k*pi+sign*join)
     }
   }
+  const slope=(t:number)=>(height(t+.001)-height(t-.001))/.002
   const stations=[...angles].sort((a,b)=>a-b).filter(a=>a<=end)
   for(let i=1;i<stations.length;i++){
     const a=stations[i-1],b=stations[i],mid=(a+b)/2
+    if(b-a<1e-9)continue
     const k=Math.round(mid/pi), bay=bays[k-1]
     const crossing=withLift && !!bay && Math.abs(mid-k*pi)<join
-    const gap=k>0 && k<count && Math.abs(mid-k*pi)<Math.asin((bay?.door.width??2.4)/2/outer)
-    const strip=(batch:Strips,section:(at:number)=>Point[])=>{
-      const left=section(a),right=section(b)
-      for(let j=1,v=0;j<left.length;j++){
-        const w=v+left[j][0].distanceTo(left[j-1][0])
-        batch.quad(left[j-1],right[j-1],right[j],left[j],[v,w],[a,b])
-        v=w
-      }
-    }
-    if(mid>=-pi && mid<pi){
-      strip(ground,t=>{
-        const edge=mid<0?outer:inner
-        const sun=mid<0?1:.72
-        const f=Math.max(0,1-Math.abs(t)*4)
-        const d=mid<0?f:1
-        return [[new V(),.815,1],[polar(t,6),.81,1],[polar(t,7.45),.737,sun],
-          [polar(t,inner-.04),.74-.19*d,sun*(1-d)],[polar(t,inner),.74-.36*d,sun*(1-d)],
-          ...(mid<0?[[polar(t,inner+.32),.74-.28*f,.69*(1-f)],[polar(t,inner+.38),.74-.12*f,.6*(1-f)],
-            [polar(t,inner+.72),.76,.14+.32*(1-f)],[polar(t,9.5),.79,.14],
-            [polar(t,edge-.45),.73],[polar(t,edge-.07),.57],[polar(t,edge),.35]] as Point[]:[])]
-      })
-    }
+    const gap=k>0 && k<count && Math.abs(mid-k*pi)<half(k)
+    const texel=(chart:Chart)=>(t:number,row:number):[number,number]=>[column(chart,t,mid),rows[chart][0]+row]
     if(mid>=0){
-      strip(floor,t=>{
-        const p=(r:number,value:number,sun=0):Point=>[polar(t,r,height(t)),value,sun]
-        const door=gap?.65:.35
-        return [p(inner,crossing?.8:.38),p(inner+.32,crossing?.8:.46),
-          p(inner+.38,crossing?.8:.62),p(inner+.72,.76,.14),p(9.5,.79,.14),
-          p(outer-.45,.73),p(outer-.07,gap?.68:.57),p(outer,door)]
-      })
+      // Where a bridge arrives there is no guard to darken the edge of the floor.
+      const near=crossing?floorRow(8.7):0
+      floor.sweep(a,b,t=>profile([inner+(crossing?0:.32),8.6,11.4,11.85,outer+(gap?0:recess)]
+        .map(r=>[r,height(t),Math.max(near,floorRow(Math.min(r,outer)))])),texel('floor'),slope)
       // The first half turn sits on a solid plinth. Higher turns cantilever into the void.
-      strip(wall,t=>{
+      wall.sweep(a,b,t=>{
         const h=height(t)
-        const p=(r:number,y:number,l:number,s=0):Point=>[polar(t,r,h+y),l,s]
-        const soffit=mid<pi ? [p(inner,-h,.41),p(inner,Math.min(0,.1-h),.65)] :
-          [p(outer,-.43,.42),p(outer-.32,-.43,.61),p(10,-.43,.69),
-            p(inner+.38,-.43,.74),p(inner+.16,-.40,.77),p(inner+.05,-.34,.83),p(inner,-.29,.71)]
-        return [...soffit,p(inner,0,.8,.14)]
-      })
-      if(!crossing){
-        strip(ramp,t=>{
-          const h=height(t), top=1.07
-          const p=(r:number,y:number,l:number,s=0):Point=>[polar(t,r,h+y),l,s]
-          return [p(inner,0,.8,.14),p(inner-.128,top-.08,.926,.58),p(inner-.13,top-.045,.93,.58),
-            p(inner-.126,top-.013,.99,.8),p(inner-.11,top,1,.8),p(inner+.225,top,.99,.5),
-            p(inner+.24,top-.012,.91,.4),p(inner+.24,top-.034,.8,.35),
-            p(inner+.25,top-.07,.75,.27),p(inner+.316,.26,.77),p(inner+.33,.04,.62),p(inner+.33,0,.39)]
-        })
-      }
+        return profile(mid<pi ? [[lean(-h),0,0],[inner,h,band.level]] :
+          [[outer,h-.43,0],[11,h-.43,band.soffit*.32],[inner+.4,h-.43,band.soffit*.98],
+            [lean(-.4),h-.40,band.soffit+3,.24],[inner,h,band.level]])
+      },texel('band'),slope)
+      // Its cap is cast with a hand's softness: no edge is sharper than a few centimetres.
+      if(!crossing)ramp.sweep(a,b,t=>{
+        const h=height(t)
+        return profile([[inner,h,band.level],[inner-.13,h+1.07,band.lip,.052],[inner+.24,h+1.07,band.back,.06],
+          [inner+.33,h,rows.band[1]]])
+      },texel('band'),slope)
     }
     // On the last turn the tall wall continues up to the annular roof.
-    strip(wall,t=>{
-      const h=height(t), high=mid>end-turn ? roof : height(t+turn)-.43
-      const p=(y:number,l:number):Point=>[polar(t,outer,y),l]
-      const top=high-h
-      const section=[[h,.32],[h+.045,.65],[h+.42,.8],[h+top*.33,.89],[h+top*.55,.84],
-        [high-.96,.71],[high-.45,.77],[high-.11,.91],[high-.05,1.13],[high-.02,.69],[high,.42]]
-      if(gap){
-        const foot=h+(bay?.door.height??3)
-        while(section[1][0]<=foot)section.shift()
-        const [[y0,l0],[y1,l1]]=section
-        section[0]=[foot,T.MathUtils.lerp(l0,l1,(foot-y0)/(y1-y0))]
-      }
-      return section.map(([y,l])=>p(y,l))
-    })
-    if(gap){
-      const y=pitch*k, h=bay?.door.height??3, depth=bay?sill:outer+.22
-      const point=(t:number,d:number,rise:number,l:number):Point=>
-        [polar(k*pi,d,y+rise).addScaledVector(tangent(k*pi),outer*Math.sin(t-k*pi)),l]
-      const face=(t:number)=>outer*Math.cos(t-k*pi)
-      for(const rise of [0,h]){
-        const batch=rise?wall:reveals
-        batch.quad(point(a,face(a),rise,.65),point(b,face(b),rise,.65),
-          point(b,depth,rise,.45),point(a,depth,rise,.45))
-      }
-      if(!bay)wall.quad(point(a,depth,0,.44),point(b,depth,0,.44),point(b,depth,h,.68),point(a,depth,h,.68))
-      for(const t of [a,b])if(Math.abs(Math.abs(t-k*pi)-Math.asin((bay?.door.width??2.4)/2/outer))<1e-6){
-        wall.quad(point(t,face(t),0,.7),point(t,depth,0,.46),point(t,depth,h,.54),point(t,face(t),h,.81))
-      }
+    const top=(t:number)=>(mid>end-turn ? roof : height(t+turn)-.43)-height(t)
+    const foot=gap?bay?.door.height??3:gapHeight
+    wall.sweep(a,b,t=>{
+      const h=height(t), H=top(t), f0=foot/H
+      return profile([f0,...[.1,.5,.9].filter(f=>f>f0+.01),1].map(f=>[outer,h+f*H,wallRow(f)]))
+    },texel('wall'))
+    if(!gap)wall.sweep(a,b,t=>{
+      const h=height(t)
+      return profile([[outer+recess,h,0],[outer+recess,h+gapHeight,0],[outer,h+gapHeight,0]])
+    },(t,_)=>mid<0?[deep+plaza.x+plaza.size/2+polar(t,outer-.1).x*plaza.size/2/plazaReach,
+      plaza.y+plaza.size/2+polar(t,outer-.1).z*plaza.size/2/plazaReach]
+      :[deep+column('floor',t),rows.floor[0]+floorRow(outer-.1)])
+  }
+  // The plaza is one flat floor, with a planar chart.
+  const flat=(t:number,r:number):[number,number]=>{
+    const p=polar(t,r)
+    return [plaza.x+plaza.size/2*(1+p.x/plazaReach),plaza.y+plaza.size/2*(1+p.z/plazaReach)]
+  }
+  for(let i=-180;i<180;i++){
+    const [a,b]=[i,i+1].map(j=>j*pi/180), radii=[0,3,6,7.8,...(i<0?[9.5,11.5,outer+recess]:[8.2])]
+    for(let j=1;j<radii.length;j++){
+      const [r,R]=[radii[j-1],radii[j]]
+      ground.face([polar(a,r),polar(a,R),polar(b,R),polar(b,r)],up,[flat(a,r),flat(a,R),flat(b,R),flat(b,r)],
+        [[a*r,r],[a*R,R],[b*R,R],[b*r,r]])
     }
   }
+  // Bare openings. Two of them wait for a gallery and end on a recessed panel.
+  for(let k=1;k<count;k++){
+    const bay=bays[k-1], y=pitch*k, h=bay?.door.height??3, w=bay?.door.width??2.4
+    const depth=bay?sill:outer+.22, out=radial(k*pi), along=tangent(k*pi)
+    const p=(s:number,d:number,rise:number)=>out.clone().multiplyScalar(d).addScaledVector(along,s).setY(y+rise)
+    const face=(s:number)=>Math.sqrt(outer*outer-s*s)
+    for(const rise of [0,h]){
+      const [c0,,c2]=chart(32,14)
+      const cuts=stations.filter(t=>Math.abs(t-k*pi)<half(k)+1e-6).map(t=>outer*Math.sin(t-k*pi))
+      const at=(s:number,d:number):[number,number]=>[c0[0]+(s/w+.5)*32,c0[1]+(c2[1]-c0[1])*(d-face(w/2))/(depth-face(w/2))]
+      for(let i=1;i<cuts.length;i++){
+        const [s,S]=[cuts[i-1],cuts[i]]
+        ;(rise?wall:reveals).face([p(s,face(s),rise),p(S,face(S),rise),p(S,depth,rise),p(s,depth,rise)],
+          rise?up.clone().negate():up,[at(s,face(s)),at(S,face(S)),at(S,depth),at(s,depth)])
+      }
+    }
+    for(const side of [-1,1]){
+      const s=side*w/2
+      wall.face([p(s,face(s),0),p(s,depth,0),p(s,depth,h),p(s,face(s),h)],along.clone().multiplyScalar(-side),chart(12,40))
+    }
+    const panel=[p(-w/2,depth,0),p(w/2,depth,0),p(w/2,depth,h),p(-w/2,depth,h)]
+    if(!bay)wall.face(panel,out.clone().negate(),chart(32,40))
+    else openings.push({level:k,corners:panel.map(q=>q.toArray())})
+  }
   // End faces of the plinth, guard and the cuts for the bridges.
-  function cap(t:number,r:number,R:number,h:number,H:number){
-    const p=(d:number,y:number,c:number):Point=>[polar(t,d,y),c]
-    wall.quad(p(r,h,.65),p(R,h,.59),p(R,H,.8),p(r,H,.9))
+  function cap(t:number,side:number,rim:[r:number,y:number][]){
+    const [c,,C]=chart(64,40), low=rim[0][1], high=rim[rim.length-1][1]
+    const at=(r:number,y:number):[number,number]=>[c[0]+64*(r-7.6)/(outer-7.6),c[1]+(C[1]-c[1])*(y-low)/(high-low)]
+    for(let i=1;i<rim.length;i++){
+      const [[r,y],[R,Y]]=[rim[i-1],rim[i]]
+      if(Y>y)wall.face([polar(t,r,y),polar(t,outer,y),polar(t,outer,Y),polar(t,R,Y)],tangent(t).multiplyScalar(side),
+        [at(r,y),at(outer,y),at(outer,Y),at(R,Y)])
+    }
   }
-  cap(pi,inner,outer,0,pitch-.43)
-  for(const t of [0,...(withLift?bays.flatMap(b=>[b.a-join,b.a+join]):[]),end]){
-    const h=height(t), p=(r:number,y:number,c:number):Point=>[polar(t,r,h+y),c]
-    wall.quad(p(inner,0,.75),p(inner+.33,0,.63),p(inner+.24,1.07,.87),p(inner-.13,1.07,.9))
+  cap(pi,1,[[lean(-pitch),0],[lean(-.18),pitch-.18]])
+  const post=(t:number,side:number)=>{
+    // Only the first one is in the bake. The cuts for the bridges borrow the light of the guard.
+    const h=height(t), own=t===0?chart(8,24)[0]:undefined
+    const cell=(x:number,y:number):[number,number]=>own?[own[0]+x*8,own[1]+y*24]
+      :[column('band',t-side*.03),rows.band[0]+T.MathUtils.lerp(band.level,band.lip-1,y)]
+    const n=tangent(t).multiplyScalar(side)
+    // Follow the rounded cap, so that no corner sticks out of it.
+    const edges=profile([[inner,h,0],[inner-.13,h+1.07,0,.052],[inner+.24,h+1.07,0,.06],[inner+.33,h,0]])
+    const q=(e:Edge)=>polar(t,e.r,e.y), c=(e:Edge)=>cell((e.r-inner+.13)/.46,(e.y-h)/1.07)
+    const middle={r:inner+.08,y:h+.5,row:0,nr:0,ny:0}
+    for(let j=0;j<edges.length;j+=2)wall.face([q(middle),q(edges[j]),q(edges[j+1]),q(edges[j+1])],n,
+      [c(middle),c(edges[j]),c(edges[j+1]),c(edges[j+1])])
+    const foot=[edges[0],edges[edges.length-1]]
+    wall.face([q(middle),q(foot[0]),q(foot[1]),q(foot[1])],n,[c(middle),c(foot[0]),c(foot[1]),c(foot[1])])
   }
-  cap(end,inner,outer,height(end)-.43,height(end)+1.07)
-  cap(end,inner,outer,height(end)+1.07,roof)
-  // Glazed lantern, concentric ribs and deep splayed reveal.
-  for(let i=0;i<288;i++){
-    const section=(t:number):Point[]=>[[outer,.56],[10,.78],[8,.94],[7.4,1],[7.14,.88],[7.14,.61]]
-      .map(([r,c],j)=>[polar(t,r,roof+[-.002,0,0,.12,.48,.76][j]),c])
-    const left=section(i*turn/288),right=section((i+1)*turn/288)
-    for(let j=1;j<left.length;j++)wall.quad(left[j-1],right[j-1],right[j],left[j],undefined,[i*turn/288,(i+1)*turn/288])
+  post(0,-1)
+  // The ramp dies into a full-height wall, thick enough to be lit on both sides.
+  const last=height(end), back=end+.03
+  const rim:[number,number][]=[[inner+.28,last-.43],[lean(-.2),last-.2],[inner-.13,last+1.07],[inner-.13,roof]]
+  cap(end,-1,[[inner,last],...rim.slice(2)])
+  cap(back,1,rim)
+  for(let i=1;i<rim.length;i++){
+    const [[r,y],[R,Y]]=[rim[i-1],rim[i]]
+    wall.face([polar(end,r,y),polar(back,r,y),polar(back,R,Y),polar(end,R,Y)],
+      radial(end).multiplyScalar(y-Y).setY(R-r).normalize(),chart(6,20))
   }
-  const ribs:T.BufferGeometry[]=[]
-  const rise=(r:number)=>roof+.72+(7.14-r)*.22
-  for(const r of [1.6,3.5,5.53,7.14]){
-    ribs.push(new T.TorusGeometry(r,r===1.6?.115:.073,8,144).rotateX(pi/2).translate(0,rise(r),0))
+  wall.face([polar(end,inner+.28,last-.43),polar(end,outer,last-.43),polar(back,outer,last-.43),polar(back,inner+.28,last-.43)],
+    up.clone().negate(),chart(64,6))
+  if(withLift)for(const b of bays){post(b.a-join,1);post(b.a+join,-1)}
+  // Ceiling, splayed reveal and the curb that carries the glass.
+  const R=oculus.radius, tall=canopy.height
+  const vault=profile([[outer,roof,0],[9.4,roof,tall*.3],[inner-.08,roof,tall*.56,.35],[R,roof+.52,tall*.74,.4],[R,oculus.curb,tall]])
+  for(let i=0;i<360;i++){
+    const [a,b]=[i,i+1].map(j=>j*turn/360)
+    wall.sweep(a,b,()=>vault,(t,row)=>[canopy.x+4+t/turn*(canopy.width-8),canopy.y+row])
   }
+  // Glazing bars: deep steel sections, bright on their flanks and dim underneath.
+  const lit=(n:T.Vector3,low:number):[number,number]=>[-1,n.y<-.5?.17:n.y>.5?1:low?.27:.62]
   for(let i=0;i<16;i++){
-    const a=i*turn/16, p=polar(a,4.37,rise(4.37))
-    ribs.push(new T.BoxGeometry(5.77,i%2?.13:.27,i%2?.063:.14).rotateZ(-.217).rotateY(a).translate(...p.toArray()))
+    const t=i*turn/16, main=i%2===0, w=main?.045:.024, deepness=main?.26:.15
+    const out=radial(t), side=tangent(t)
+    const from=1.6,to=R
+    const p=(r:number,s:number,y:number)=>out.clone().multiplyScalar(r).addScaledVector(side,s*w).setY(glazing(r)+y)
+    for(const s of [-1,1])bars.face([p(from,s,-deepness),p(to,s,-deepness),p(to,s,0),p(from,s,0)],side.clone().multiplyScalar(s),
+      [1,1,0,0].map(low=>lit(side,low)))
+    bars.face([p(from,-1,-deepness),p(to,-1,-deepness),p(to,1,-deepness),p(from,1,-deepness)],up.clone().negate(),Array(4).fill(lit(up.clone().negate(),1)))
   }
-  scene.add(new T.Mesh(mergeGeometries(ribs),new T.MeshStandardMaterial({color:0xe6e3dc,roughness:.43})))
+  for(const [r,w,d] of [[1.6,.07,.30],[3.5,.03,.17],[5.53,.03,.17],[R-.05,.05,.28]]){
+    const y=glazing(r), section=[[r+w,y,0],[r+w,y-d,0,.012],[r-w,y-d,0,.012],[r-w,y,0]] as Corner[]
+    const edges=profile(section)
+    for(let i=0;i<120;i++)bars.sweep(i*turn/120,(i+1)*turn/120,()=>edges,()=>[-1,0])
+    // Levels by the direction each face looks, brighter towards the glass.
+    const total=edges.length*2*120, first=bars.texels.length/2-total
+    for(let j=first;j<first+total;j++){
+      const ny=bars.normals[j*3+1], low=(y-bars.positions[j*3+1])/d
+      bars.texels[j*2+1]=T.MathUtils.lerp(T.MathUtils.lerp(.62,.27,low),.17,Math.max(0,-ny))
+    }
+  }
+  return {wall,floor,ground,reveals,ramp,bars,openings}
+}
+
+export function rotunda(withLift:boolean){
+  const scene=new T.Scene()
+  const sky=createSky(scene,[slant[0]*24,24,slant[1]*24])
+  const uniforms={...matterUniforms(),...daylightUniforms(),...spotUniforms()}
+  loadLight(uniforms)
+  const defines=withLift?{SHAFT:1}:{}
+  const plaster=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,defines})
+  const stone=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,defines:{STONE:1,...defines}})
+  const parts=masonry(withLift)
+  // The panes: almost nothing, a cool film that thickens at grazing angles.
+  const panes=new T.Mesh(new T.CylinderGeometry(1.6,oculus.radius,glazing(1.6)-oculus.curb,96,1,true)
+    .translate(0,(glazing(1.6)+oculus.curb)/2,0),new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms,
+    vertexShader:`
+      varying vec3 p,n;
+      void main(){
+        p=position;n=normal;
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
+    fragmentShader:`
+      uniform float daylight;
+      varying vec3 p,n;
+      void main(){
+        float c=abs(dot(normalize(cameraPosition-p),normalize(n)));
+        float veil=.05+.6*pow(1.-c,5.);
+        gl_FragColor=vec4(vec3(.90,.95,.96)*mix(.35,1.,min(1.,daylight)),veil);
+      }`}))
+  panes.raycast=()=>{}
+  const lid=new T.Mesh(new T.CircleGeometry(1.6,64).rotateX(pi/2).translate(0,glazing(1.6),0),panes.material)
+  lid.raycast=()=>{}
   const hemi=new T.HemisphereLight(0xf5f9ff,0xbdb8ac,2.4),sun=new T.DirectionalLight(0xfff6e2,2)
-  sun.position.set(-3,9,4)
+  sun.position.set(slant[0]*9,9,slant[1]*9)
   scene.add(hemi,sun)
-  const climb=floor.mesh(stone), base=ground.mesh(stone), ledge=ramp.mesh(plaster)
-  const cuts=reveals.mesh(stone),shell=wall.mesh(plaster)
-  scene.add(base,climb,ledge,cuts,shell)
+  const climb=parts.floor.mesh(stone), base=parts.ground.mesh(stone), ledge=parts.ramp.mesh(plaster)
+  const cuts=parts.reveals.mesh(stone),shell=parts.wall.mesh(plaster),bars=parts.bars.mesh(plaster)
+  scene.add(base,climb,ledge,cuts,shell,bars,panes,lid)
   const lift=withLift?elevator(scene):undefined
   let time=0
   function update(dt:number,w:Weather){
     time+=dt
     const storm=Number(w.kind==='storm'),snow=Number(w.kind==='snow'),cover=storm||snow||w.cover
-    hemi.intensity=2.4*lightWeather(uniforms,cover,storm)
+    hemi.intensity=2.4*Math.min(1,lightWeather(uniforms,cover,storm))
     sun.intensity=2*(1-cover)
     sky(time,cover,storm,snow,0)
   }
