@@ -1,23 +1,38 @@
 import * as T from 'three'
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js'
 import {createSky} from './sky'
-import {bays,end,height,inner,outer,pitch,polar,roof,sill,tangent,turn} from './spiralPlan'
+import {bays,end,height,inner,outer,pitch,polar,radius,roof,sill,tangent,turn} from './spiralPlan'
 import type {Weather} from './weather'
 import {elevator} from './elevator'
+import {matter,matterUniforms} from './spiralMatter'
+import {daylight,daylightUniforms,lightWeather} from './spiralLight'
+import {spots,spotUniforms} from './spiralSpots'
 
-const V=T.Vector3, pi=Math.PI
+const V=T.Vector3, pi=Math.PI, up=new V(0,1,0)
 // Shading sampled along the moulded section. Keep the edge highlights narrow
 // even where the rise eases out into a level landing.
 type Point=[T.Vector3, number, number?]
 class Strips {
   positions:number[]=[]
   tones:number[]=[]
+  normals:number[]=[]
+  uvs:number[]=[]
   indices:number[]=[]
-  quad(a:Point,b:Point,c:Point,d:Point){
+  /**
+   * a and b lie on one edge along the run, d and c on the next edge of the section.
+   * v is the distance in metres across the section at each edge. Give the two stations
+   * for a curved face, so that its normals turn smoothly around the drum.
+   */
+  quad(a:Point,b:Point,c:Point,d:Point,v=[0,d[0].distanceTo(a[0])],stations?:[number,number]){
     const i=this.positions.length/3
-    for(const [p,value,sun=0] of [a,b,c,d]){
+    const n=new V().crossVectors(b[0].clone().sub(a[0]).add(c[0]).sub(d[0]),d[0].clone().sub(a[0]).add(c[0]).sub(b[0])).normalize()
+    const mid=stations?(stations[0]+stations[1])/2:0
+    for(const [k,[p,value,sun=0]] of [a,b,c,d].entries()){
       this.positions.push(...p.toArray())
       this.tones.push(value,sun)
+      const at=stations?.[Number(k===1||k===2)]
+      this.normals.push(...(at===undefined?n:n.clone().applyAxisAngle(up,at-mid)).toArray())
+      this.uvs.push(at===undefined?(k===1||k===2?a[0].distanceTo(b[0]):0):at*radius(p),v[Number(k>1)])
     }
     this.indices.push(i,i+1,i+2,i,i+2,i+3)
   }
@@ -25,6 +40,8 @@ class Strips {
     const g=new T.BufferGeometry()
     g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3))
     g.setAttribute('tone',new T.Float32BufferAttribute(this.tones,2))
+    g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3))
+    g.setAttribute('uv',new T.Float32BufferAttribute(this.uvs,2))
     g.setIndex(this.indices)
     return new T.Mesh(g,material)
   }
@@ -34,64 +51,37 @@ const vertexShader=/*glsl*/`
   attribute vec2 tone;
   varying vec2 light;
   varying vec3 site;
+  varying vec3 facing;
+  varying vec2 run;
   void main(){
     light=tone;
     site=position;
+    facing=normal;
+    run=uv;
     gl_Position=projectionMatrix*viewMatrix*vec4(site,1.);
   }`
+// Each concern lives in its own module: what the surface is (spiralMatter), the
+// daylight that reaches it (spiralLight) and the lamps over the works (spiralSpots).
 const fragmentShader=/*glsl*/`
   varying vec2 light;
   varying vec3 site;
-  uniform float sun, daylight;
+  varying vec3 facing;
+  varying vec2 run;
   float hash(vec2 p){
     vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
     q+=dot(q,q.yzx+33.33);
     return fract((q.x+q.y)*q.z);
   }
-  // Project the roof bars onto the drum. Penumbra widens with distance.
-  float beam(vec2 q,float b) {
-    float r=length(q);
-    float bar=abs(sin(8.*atan(q.y,q.x)))*r*.125;
-    float circular=min(abs(r-3.5),min(abs(r-5.53),abs(r-1.6)));
-    float shade=(1.-smoothstep(.01,b,min(bar,circular)))*min(1.,.115/b);
-    return (1.-shade)*(1.-smoothstep(7.13-b,7.13+b,r));
-  }
+  ${matter}
+  ${daylight}
+  ${spots}
   void main(){
-    float radius=length(site.xz);
-    float height=${roof.toFixed(2)}-site.y;
-    vec2 under=site.xz+height*vec2(-.125,.095);
-    float direct=beam(under,.047+.0053*height)*max(0.,light.y)*sun;
-    float orientation=.5+.5*dot(site.xz/max(.01,radius),vec2(.78,-.62));
-    float level=light.x*(.865+.145*orientation+.09*site.y/${roof.toFixed(2)});
-    vec3 colour=mix(vec3(1.,.955,.90),vec3(.985,.994,1.),smoothstep(.25,.96,level))*level;
-    colour*=mix(vec3(.52,.60,.71),vec3(1.),daylight);
-    colour+=direct*vec3(.255,.228,.196);
-    // A fine mineral surface, with the pores fading at grazing angles.
-    vec2 uv=vec2(site.x+site.z*.37,site.y+site.z*.41);
-    float grain=hash(floor(uv*165.))-.5;
-    colour+=grain*.027*(1.-smoothstep(.003,.02,length(fwidth(uv))));
-    #ifdef SHAFT
-      float near=max(abs(site.x)-1.3,abs(site.z)-1.18);
-      if(site.y<.01){
-        colour*=1.-.29*exp(-max(0.,near)*3.3);
-        float shadow=smoothstep(.88,1.28,abs(site.z+site.x*.17));
-        colour*=1.-.08*(1.-shadow)*(1.-smoothstep(6.,7.7,radius));
-      }
-    #endif
-    #ifdef STONE
-      vec2 p=site.xz;
-      vec2 pix=max(fwidth(p),vec2(.00001));
-      vec2 edge=abs(fract(p/1.6+.5)-.5)*1.6;
-      vec2 joint=(1.-smoothstep(.001-pix*.6,.001+pix*.6,edge))*min(vec2(1.),.002/pix);
-      vec2 cell=p*92.;
-      float chip=hash(floor(cell));
-      float speckle=(1.-smoothstep(.0,.5,length(fract(cell)-.5)))*(chip-.62);
-      float sharp=1.-smoothstep(.002,.024,max(pix.x,pix.y));
-      colour*=vec3(1.,.997,.98)*(1.+sharp*speckle*.45-.27*max(joint.x,joint.y));
-      vec3 ray=reflect(normalize(site-cameraPosition),vec3(0.,1.,0.));
-      float glitter=1.-smoothstep(3.,12.,length(p+ray.xz*height/max(.01,ray.y)));
-      colour+=vec3(.14,.16,.19)*glitter*daylight;
-    #endif
+    vec3 view=normalize(cameraPosition-site);
+    // Every surface is the skin of a solid, so the visible side faces the visitor.
+    vec3 n=normalize(facing);
+    if(dot(n,view)<0.)n=-n;
+    Matter m=matter(site,run,n);
+    vec3 colour=m.albedo*(incoming(site,n,m,light)+spots(site,n,m))+mirrored(site,view,m);
     // Soft roll-off through the brightest part of a sun patch.
     colour=min(colour,vec3(.89))+.115*(1.-exp(-max(vec3(0.),colour-.89)*8.695));
     colour+=(hash(gl_FragCoord.xy)-.5)*.011;
@@ -101,7 +91,7 @@ const fragmentShader=/*glsl*/`
 export function rotunda(withLift:boolean){
   const scene=new T.Scene()
   const sky=createSky(scene,[-3,24,2.28])
-  const uniforms={sun:{value:1},daylight:{value:1}}
+  const uniforms={...matterUniforms(),...daylightUniforms(),...spotUniforms()}
   const plaster=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide})
   const stone=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,side:T.DoubleSide,defines:withLift?{STONE:1,SHAFT:1}:{STONE:1}})
   const wall=new Strips(), floor=new Strips(), ground=new Strips(), reveals=new Strips()
@@ -126,7 +116,11 @@ export function rotunda(withLift:boolean){
     const gap=k>0 && k<count && Math.abs(mid-k*pi)<Math.asin((bay?.door.width??2.4)/2/outer)
     const strip=(batch:Strips,section:(at:number)=>Point[])=>{
       const left=section(a),right=section(b)
-      for(let j=1;j<left.length;j++)batch.quad(left[j-1],right[j-1],right[j],left[j])
+      for(let j=1,v=0;j<left.length;j++){
+        const w=v+left[j][0].distanceTo(left[j-1][0])
+        batch.quad(left[j-1],right[j-1],right[j],left[j],[v,w],[a,b])
+        v=w
+      }
     }
     if(mid>=-pi && mid<pi){
       strip(ground,t=>{
@@ -217,7 +211,7 @@ export function rotunda(withLift:boolean){
     const section=(t:number):Point[]=>[[outer,.56],[10,.78],[8,.94],[7.4,1],[7.14,.88],[7.14,.61]]
       .map(([r,c],j)=>[polar(t,r,roof+[-.002,0,0,.12,.48,.76][j]),c])
     const left=section(i*turn/288),right=section((i+1)*turn/288)
-    for(let j=1;j<left.length;j++)wall.quad(left[j-1],right[j-1],right[j],left[j])
+    for(let j=1;j<left.length;j++)wall.quad(left[j-1],right[j-1],right[j],left[j],undefined,[i*turn/288,(i+1)*turn/288])
   }
   const ribs:T.BufferGeometry[]=[]
   const rise=(r:number)=>roof+.72+(7.14-r)*.22
@@ -240,9 +234,7 @@ export function rotunda(withLift:boolean){
   function update(dt:number,w:Weather){
     time+=dt
     const storm=Number(w.kind==='storm'),snow=Number(w.kind==='snow'),cover=storm||snow||w.cover
-    uniforms.sun.value=1-cover
-    uniforms.daylight.value=1-.18*cover-.58*storm
-    hemi.intensity=2.4*uniforms.daylight.value
+    hemi.intensity=2.4*lightWeather(uniforms,cover,storm)
     sun.intensity=2*(1-cover)
     sky(time,cover,storm,snow,0)
   }

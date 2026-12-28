@@ -1,7 +1,7 @@
 """Prépare les copies locales d'une sélection autorisée, sans identifiants du catalogue.
 
-python3 tools/prepare_art.py [works|garden|music|jewel ...]
-Les salles 1 et 2 utilisent la sélection du catalogue local, les autres salles .local/art/<liste>.json.
+python3 tools/prepare_art.py [works|garden|music|jewel|ramp ...]
+Les salles 1 et 2 et la rampe utilisent la sélection du catalogue local, les autres salles .local/art/<liste>.json.
 """
 import json
 import sys
@@ -99,6 +99,12 @@ relit = {"2026-200", "2026-201", "2026-202", "2026-203", "2026-204", "2026-205"}
 rag = np.array([229, 225, 215.])
 
 
+# Le long de la rampe, dans l'ordre de src/ramp-arrangement.json. Même principe que la salle 2 ;
+# sans entrée ici, la photo entière est exposée à la hauteur habituelle.
+ramp_windows = {}
+ramp = [code for suite in json.loads((root / "src/ramp-arrangement.json").read_text()) for code in suite["works"]]
+
+
 def relight(image):
     sheet = np.asarray(image, float)
     h, w = sheet.shape[:2]
@@ -134,8 +140,9 @@ def catalogue_works(codes):
             for code in codes]
 
 
-for selection in sys.argv[1:] or ("works", "garden", "music", "jewel"):
-    windows = {"garden": garden_windows, "works": sculpture_windows}.get(selection)
+for selection in sys.argv[1:] or ("works", "garden", "music", "jewel", "ramp"):
+    windows = {"garden": garden_windows, "works": sculpture_windows,
+               "ramp": {code: ramp_windows.get(code, ((0, 0, 100, 100), .9)) for code in ramp}}.get(selection)
     works = catalogue_works(windows) if windows else json.loads((source / f"{selection}.json").read_text())
     for work in works:
         file = work["code"] + ".webp"
@@ -149,7 +156,7 @@ for selection in sys.argv[1:] or ("works", "garden", "music", "jewel"):
             if selection == "garden":
                 image = crop(image, garden_windows[work["code"]])
             elif windows:
-                window, work["height"] = sculpture_windows[work["code"]]
+                window, work["height"] = windows[work["code"]]
                 image = crop(image, window)
                 if work["code"] in relit:
                     image = relight(image)
@@ -164,7 +171,7 @@ for selection in sys.argv[1:] or ("works", "garden", "music", "jewel"):
                 side = None
             if side:
                 other = paper_from.get(work["code"])
-                sheet = crop(photo(other), sculpture_windows[other][0]) if other else image
+                sheet = crop(photo(other), windows[other][0]) if other else image
                 shape = dict(work, ratio=sheet.width / sheet.height) if other else work
                 mat(sheet, shape, side).save(destination / f"mat-{file}", method=6, quality=92)
             # La visionneuse reçoit la plus grande image disponible.
