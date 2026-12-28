@@ -5,7 +5,7 @@ import type {rotunda} from './rotunda'
 import {angle, bays, end, eye, height, inner, outer, pitch, polar, radius, sill, tangent, wrap, type Bay} from './spiralPlan'
 import {jamb,deck} from './elevator'
 
-const V=T.Vector3, pi=Math.PI, {clamp,lerp}=T.MathUtils
+const V=T.Vector3, pi=Math.PI, {clamp,degToRad,lerp,smoothstep}=T.MathUtils
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
 const lane=(inner+outer)/2, minimum=inner+.61, maximum=outer-.29
 const shaft={minX:-1.37,maxX:1.37,minZ:-1.27,maxZ:1.27}
@@ -173,6 +173,40 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
       return polar(a,offset,height(a)+eye)
     },yaw??heading,tilt,change)
   }
+  /** Along the ramp to a work, glancing ahead on the way and square to the wall on arrival. */
+  function stroll(to:number,r:number,y:number,seconds?:number){
+    const start=Math.max(a,0),from=radius(p),rise=p.y-height(start),tilt=camera.rotation.x
+    const way=Math.hypot((to-start)*lane,r-from)
+    const facing=wrap(camera.rotation.y-start),spin=wrap(-pi/2-facing)
+    const glance=.8*Math.sign(to-start)*smoothstep(way,3,9),aside=smoothstep(way,3,8)
+    onBridge=false
+    phase(seconds??.78+way*.18,t=>{
+      const middle=4*t*(1-t), offset=lerp(from,r,t)
+      a=lerp(start,to,t)
+      p.copy(polar(a,lerp(offset,Math.min(offset,lane),middle*aside),height(a)+lerp(rise,y-height(to),t)))
+      camera.rotation.set(lerp(tilt,0,t),a+facing+spin*Math.min(1,t*1.4)+glance*middle,0,'YXZ')
+      controls.sync()
+    })
+  }
+  /** Stand in front of a work. Far away, take the visitor straight to the last few steps. */
+  function visit(to:number,r:number,y:number,snap=false){
+    if(locked||riding)return 0
+    if(snap){
+      sequence(()=>stroll(to,r,y,0))
+      return 0
+    }
+    const far=a<0 ? to*lane>16 : Math.abs(to-a)*lane>27
+    if(!far){
+      sequence(...toRamp(),()=>stroll(to,r,y))
+      return .78+Math.abs(to-Math.max(a,0))*lane*.18
+    }
+    a=Math.max(0,to-.6)
+    p.copy(polar(a,lane,height(a)+eye))
+    camera.rotation.set(0,a-.35,0,'YXZ')
+    controls.sync()
+    sequence(()=>stroll(to,r,y))
+    return 2
+  }
   function exitSteps(){
     const steps:(()=>void)[]=[]
     const b=nearest()
@@ -295,6 +329,17 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     controls.reset()
     stop()
   }
+  // The first picture: across the plaza, the foot of the ramp and its works on the right, the
+  // turns rising to the skylight. The lift stands to the left of it. Metres, then degrees.
+  function arrival(){
+    if(camera.aspect<.9)return lift?[-3,6.8,-42,21]:[2,7.1,-20,23]
+    return lift?[2.4,7.1,-15,26]:[4.8,6,-6,25]
+  }
+  /** The view opens wider at the entrance and narrows with the first steps. */
+  function opening(){
+    const [x,z]=arrival()
+    return a<0?1-smoothstep(Math.hypot(p.x-x,p.z-z),.3,5):0
+  }
   function shortcut(b?:Bay){
     reset()
     if(b){
@@ -303,9 +348,9 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
       camera.lookAt(b.world(new V(0,1.35,0)))
     }else{
       a=-1
-      const portrait=camera.aspect<.9
-      p.set(portrait?9.62:9.64,eye,portrait?4.45:3.9)
-      camera.rotation.set(portrait?.225:.212,portrait?.20:.257,0,'YXZ')
+      const [x,z,yaw,tilt]=arrival()
+      p.set(x,eye,z)
+      camera.rotation.set(degToRad(tilt),degToRad(yaw),0,'YXZ')
     }
     controls.sync()
   }
@@ -324,7 +369,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     camera.rotation.set(tilt,yaw,0,'YXZ')
     controls.sync()
   }
-  return {controls,update,climb,leave,rampTo,groundTo,enter,floor,shortcut,board,ride,atDoor,inside,landing,position,
+  return {controls,update,climb,leave,rampTo,visit,groundTo,enter,floor,shortcut,board,ride,atDoor,inside,landing,position,opening,
     get a(){return a},get riding(){return riding},get locked(){return locked},get car(){return car},
     get moving(){return !!animation||controls.moving()}}
 }
