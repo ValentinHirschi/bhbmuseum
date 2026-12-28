@@ -1,0 +1,15 @@
+Sons du violoncelle (fichiers .mp3 de ce dossier)
+=================================================
+
+Œuvre       Musical Instrument Samples, Cello (2012), pizzicato mf
+Origine     University of Iowa, Electronic Music Studios (Lawrence Fritts)
+Interprète  Yoo-Jung Chang, violoncelle Charles Quenoil (1923), le 11 mai 2012
+            https://theremin.music.uiowa.edu/MIS-Pitches-2012/MISCello2012.html
+
+Licence
+  « Since 1997, these recordings have been freely available on this website and
+  may be downloaded and used for any projects, without restrictions. »
+  https://theremin.music.uiowa.edu/MIS.html
+
+Modifications : un seul micro, accord corrigé, niveaux égalisés, attaque
+adoucie, résonance allongée, durée limitée à 3,4 s, conversion en MP3 (tools/audio/cello.py).

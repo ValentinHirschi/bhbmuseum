@@ -1,0 +1,9 @@
+{
+  "frame": 1.16,
+  "groups": [
+    { "wall": 3, "columns": [2, 0, -2], "rows": [1.55] },
+    { "wall": 0, "columns": [3, 1.45, -1.45, -3], "rows": [1.55] },
+    { "wall": 1, "columns": [0], "rows": [1.55] },
+    { "wall": 2, "columns": [-2, 0, 2], "rows": [1.55] }
+  ]
+}

@@ -1,0 +1,35 @@
+# Dependencies, builds and test output
+node_modules/
+dist/
+build/
+.vite/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+*.log
+
+# Private inputs, working files and credentials
+.local/
+.DS_Store
+.env*
+*.pem
+*.key
+bhb_museum
+bhb_museum.pub
+*.blend[0-9]
+
+# tools/bake.py writes these alongside the hand-authored room arrangements.
+/src/room.json
+/src/music.json
+/src/jewel.json
+
+# Keep only the original vector mark and the sample licence in public/.
+# The collection, models, audio, textures and light maps are generated locally.
+/public/*
+!/public/mark.svg
+!/public/cello/
+/public/cello/*
+!/public/cello/LICENCE.txt
