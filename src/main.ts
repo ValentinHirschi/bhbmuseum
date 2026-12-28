@@ -259,7 +259,7 @@ function setLanguage() {
     e.title=label
     e.setAttribute('aria-label',label)
   }
-  if(museum&&!roomName)$('count').textContent=museum.order.length+' '+t('rooms')
+  if(museum&&!roomName)$('count').textContent=ground?museum.order.length+' '+t('rooms'):works.length+' '+t('works')
   document.title=document.querySelector('h1')!.textContent+' — Coralie Hirschi'
   showAmbience()
   updateCaption()
@@ -435,7 +435,9 @@ window.addEventListener('keydown',e=>{
 })
 
 const slots=document.querySelectorAll<HTMLElement>('[data-t=room]')
+let ground=true
 function signage(state?:LocationState){
+  ground=!!state?.ground
   for(const slot of slots)slot.dataset.t=roomName?roomName+'Room':state?.ground?'ground':'ramp'
   $('count').dataset.t=roomName?roomName+'Count':'rooms'
   for(const heading of document.querySelectorAll<HTMLElement>('.exhibition')){
@@ -445,7 +447,7 @@ function signage(state?:LocationState){
   for(const only of document.querySelectorAll<HTMLElement>('[data-only]'))only.hidden=only.dataset.only!==roomName
   document.querySelector<HTMLElement>('[data-weather=storm]')!.hidden=!spiral&&roomName==='music'
   if(!state)return
-  $('catalogue').hidden=!roomName
+  $('catalogue').hidden=!roomName&&(state.ride||state.busy)
   $('return-ramp').hidden=!roomName||state.busy
   $('board').hidden=!withLift||state.level<0||state.ride||state.busy
   $('stops').hidden=!state.ride||state.busy
@@ -491,7 +493,8 @@ function prepareStops(order:RoomName[]){
   }
 }
 function locationChanged(state:LocationState,collection:Work[]){
-  if(roomName!==state.room){
+  // The ramp has its own works, between those of the rooms.
+  if(works!==collection){
     current=-1
     hush()
     clearTimeout(arrival)

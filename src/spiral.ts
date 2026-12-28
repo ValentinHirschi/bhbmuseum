@@ -5,6 +5,7 @@ import {rotunda} from './rotunda'
 import {angle, bays, end, height, inner, outer, pitch, radius, sill, turn, type Bay} from './spiralPlan'
 import {circulation} from './spiralWalk'
 import type {RoomName} from './room'
+import {rampWorks} from './rampWorks'
 
 const V=T.Vector3, pi=Math.PI
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
@@ -19,10 +20,8 @@ function portal(scene:T.Scene){
   scene.traverse(obj=>{
     if(obj instanceof T.Mesh)for(const m of [obj.material].flat())materials.add(m)
   })
-  let last=-1
+  // Some materials serve several rooms: set them again at each pass.
   return (id:number)=>{
-    if(last===id)return
-    last=id
     for(const m of materials){
       m.stencilWrite=id>0
       m.stencilFunc=T.EqualStencilFunc
@@ -77,7 +76,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   // Hold one item until dynamic imports have registered all dependent assets.
   manager.itemStart('rotunda')
   const building=rotunda(withLift)
-  const rooms=await Promise.all(bays.map(async b=>{
+  const [ramp,...rooms]=await Promise.all([rampWorks(renderer,compact,withLift),...bays.map(async b=>{
     const data=await fetch('/collection/'+(b.name==='sculpture'?'works':b.name)+'.json')
     if(!data.ok)throw Error(data.statusText)
     const works:Work[]=await data.json()
@@ -93,7 +92,8 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
         throw Error('Ouverture devant '+frame.name)
     }
     return {...room,works,local,b,...opening(b)}
-  }))
+  })])
+  building.scene.add(ramp.group)
   manager.itemEnd('rotunda')
   await loaded
   for(const [i,r] of rooms.entries()){
@@ -107,11 +107,14 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     hooks.progress(.79+.2*(i+1)/rooms.length)
     await frame()
   }
+  ramp.prime(building.scene,camera)
   const maskRooms=rooms.map(r=>portal(r.scene)),maskHall=portal(building.scene)
   renderer.autoClear=false
-  let current:typeof rooms[number]|undefined, last=''
+  // The ramp is a collection beside the rooms. Its visit goes on past their openings.
+  let current:typeof rooms[number]|undefined, last='', visiting=false
   function manual(){
     selected=-1
+    visiting=false
     hooks.manual()
     dirty=true
   }
@@ -119,14 +122,14 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   const walk=circulation(camera,canvas,building,rooms,tap,manual)
   walk.shortcut()
   function locate(){
-    const b=walk.inside()??walk.atDoor()
+    const b=walk.inside()??(visiting?undefined:walk.atDoor())
     const state:LocationState={room:b?.name,level:walk.landing(),ride:walk.riding,busy:walk.locked,
       ground:walk.a<0,top:walk.a>=bays[bays.length-1].a-.18,descend:walk.a>=end-.2}
     const id=JSON.stringify(state)
     if(id===last)return
     last=id
     current=b?rooms[b.level-1]:undefined
-    hooks.location(state,current?.works??[])
+    hooks.location(state,(current??ramp).works)
   }
   const frustum=new T.Frustum(),matrix=new T.Matrix4()
   const localRay=new T.Raycaster(),ray=new T.Raycaster(),coords=new T.Vector2()
@@ -208,6 +211,8 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     renderer.info.reset()
     renderer.clear(true,true,true)
     const inside=walk.inside()
+    ramp.cull(view.position,frustum,inside)
+    ramp.approach(view.position,()=>{dirty=true},visiting?selected:-1)
     if(inside)drawRoom(rooms[inside.level-1])
     else drawHall()
     for(const r of rooms){
@@ -245,14 +250,23 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
       if(q && Math.abs(q.x)<r.R.x && Math.abs(q.z)<r.R.z)return {r,point:b.world(q)}
       if(!walk.inside())return {r,point:b.world(b.edge.clone().addScaledVector(b.inward,1.25))}
     }
+    const work=!walk.inside() && ray.intersectObjects(ramp.hitBoxes,false)[0]
+    if(work && !(hall && hall.distance<work.distance-.06))return {work:work.object.userData.i as number}
     const b=walk.inside()
     if(b && !ray.intersectObject(rooms[b.level-1].mesh,false).length)return {}
     return {hall}
   }
   function tap(x:number,y:number){
     if(walk.locked||walk.riding)return
-    const {r,index,strings,point,hall}=hit(x,y)
-    if(r){
+    const {r,index,strings,point,hall,work}=hit(x,y)
+    if(work!==undefined){
+      if(visiting && work===selected)hooks.inspect()
+      else{
+        visiting=true
+        locate()
+        hooks.select(work)
+      }
+    }else if(r){
       if(point)walk.floor(r.b,point)
       else if(current!==r)walk.floor(r.b,r.b.world(r.b.edge.clone().addScaledVector(r.b.inward,1.5)))
       else if(strings && r.cello){
@@ -285,12 +299,17 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     if(e.pointerType==='touch')return
     if(e.buttons){canvas.style.cursor='grabbing';return}
     const h=hit(e.clientX,e.clientY)
-    canvas.style.cursor=h.strings||h.index!==undefined?'pointer':h.point||h.hall && h.hall.object!==building.shell?'crosshair':'grab'
+    canvas.style.cursor=h.strings||h.index!==undefined||h.work!==undefined?'pointer':h.point||h.hall && h.hall.object!==building.shell?'crosshair':'grab'
   })
   function go(i:number,snap=false){
     selected=i
     dirty=true
-    if(!current||i<0){walk.shortcut();return 0}
+    visiting=!current&&i>=0
+    if(i<0){walk.shortcut();return 0}
+    if(!current){
+      const {a,r,y}=ramp.pose(i,camera)
+      return walk.visit(a,r,y,snap||reduced.matches)
+    }
     const {position,target}=current.pose(i)
     const duration=snap||reduced.matches?0:Math.min(2.35,.78+camera.position.distanceTo(current.b.world(position))*.18)
     walk.enter(current.b,position,target,duration)
@@ -329,18 +348,20 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     }
     if(moving||dirty||active||force){
       building.update(reduced.matches?0:dt,weather)
+      ramp.update(weather)
       render()
     }
   }
   building.update(0,weather)
+  ramp.update(weather)
   render()
   hooks.progress(1)
   requestAnimationFrame(draw)
   // Reproducible camera positions and whole-frame counters for the comparison run.
   if(new URLSearchParams(location.search).has('mesures')){
-    Object.assign(window,{spirale:{camera,walk,rooms,building,visible,render,
+    Object.assign(window,{spirale:{camera,walk,rooms,ramp,building,visible,render,
       measure(value:boolean){force=value},
-      stats:()=>({calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,rooms:[...visible].map(r=>r.b.name)})}})
+      stats:()=>({calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,rooms:[...visible].map(r=>r.b.name),works:ramp.drawn,textures:renderer.info.memory.textures})}})
   }
   return {order:bays.map(b=>b.name),go,enable(value:boolean){enabled=value;walk.controls.setEnabled(value)},
     press(midi:number){current?.cello?.press(midi);dirty=true},
