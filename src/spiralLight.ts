@@ -39,7 +39,7 @@ export const slant=[-.239,.182]
 export const daylightUniforms=()=>({sun:{value:1},daylight:{value:1},gloom:{value:new T.Vector3(1,1,1)},
   lightMap:{value:null as T.Texture|null},leanMap:{value:null as T.Texture|null}})
 
-/** Clouds hide the sun, a storm darkens the sky. Returns the level of the sky, 0 to 1. */
+/** Clouds hide the sun, a storm darkens the sky. Returns the level of the sky, 1 on a clear day. */
 export function lightWeather(uniforms:Record<'sun'|'daylight',IUniform<number>>&{gloom:IUniform<T.Vector3>},cover:number,storm:number){
   uniforms.sun.value=(1-cover)**1.3
   // The eye adapts to a storm, and slate clouds take the warmth away.
