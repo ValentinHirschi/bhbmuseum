@@ -1,3 +1,4 @@
+import type { Plan } from './room'
 import * as T from 'three'
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -125,8 +126,8 @@ function studio(model:T.Group,canvas:HTMLCanvasElement, showScale:(n:number)=>vo
   }
 }
 
-export function install(scene:T.Scene, surfaces:SurfaceSet) {
-  scene.add(createWoodwork(surfaces.oak,surfaces.ceiling))
+export function install(scene:T.Scene, surfaces:SurfaceSet, context:Plan) {
+  scene.add(createWoodwork(surfaces.oak,surfaces.ceiling,context))
   const plinth=makePlinth()
   const sculpture=new T.Group()
   sculpture.name='Couple'

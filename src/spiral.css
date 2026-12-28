@@ -1,0 +1,14 @@
+#lift-tools{position:fixed;left:var(--gutter);top:calc(max(env(safe-area-inset-top),clamp(24px,3.7vh,50px)) + 61px);display:flex;gap:8px}
+#lift-tools button{font-size:13px;padding:0 15px;min-height:38px;gap:9px}
+#variant .switch{display:flex;width:26px;height:15px;border-radius:20px;background:#ffffff50;padding:3px}
+#variant .switch::before{content:'';border-radius:50%;width:9px;height:9px;background:white}
+#variant[aria-checked=true] .switch{background:white;justify-content:flex-end}
+#variant[aria-checked=true] .switch::before{background:#565953}
+#stops{position:fixed;left:var(--gutter);top:50%;transform:translateY(-50%);border-radius:20px;padding:22px 25px;background:#312f2a96}
+#stops .eyebrow{margin-bottom:13px}
+#destinations button{display:flex;width:100%;gap:16px;justify-content:start;padding:13px 0;border-top:1px solid #ffffff50}
+#destinations small{font-variant-numeric:tabular-nums;opacity:.7}
+@media(max-width:760px){
+ #lift-tools{top:calc(max(env(safe-area-inset-top),18px) + 50px);flex-direction:column;align-items:start}
+ #lift-tools button{min-height:38px}
+}

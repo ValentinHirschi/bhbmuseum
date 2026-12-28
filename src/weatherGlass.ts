@@ -1,9 +1,9 @@
+import type { Plan } from './room'
 import * as THREE from 'three'
-import { clear, room } from './room'
 
 // Keep all the panes in one draw. Signed coordinates from each pane centre
 // let the frost follow the glazing bars as well as the outer frame.
-function paneGeometry() {
+function paneGeometry({room,clear}: Plan) {
   const positions: number[] = [], panes: number[] = [], indices: number[] = []
   if (room.oculus) {
     // Un éventail de triangles : la première coordonnée vaut la distance au centre.
@@ -186,7 +186,7 @@ const fragmentShader = /* glsl */ `
   }
 `
 
-export function createWeatherGlass(scene: THREE.Scene) {
+export function createWeatherGlass(scene: THREE.Scene, plan: Plan) {
   const uniforms = {
     field: { value: noiseField() },
     time: { value: 0 },
@@ -197,7 +197,7 @@ export function createWeatherGlass(scene: THREE.Scene) {
     uniforms, vertexShader, fragmentShader,
     transparent: true, depthWrite: false, toneMapped: false,
   })
-  const glass = new THREE.Mesh(paneGeometry(), material)
+  const glass = new THREE.Mesh(paneGeometry(plan), material)
   glass.name = 'Weather on skylight glass'
   glass.visible = false
   glass.renderOrder = 1

@@ -1,15 +1,15 @@
+import type { Plan } from './room'
 import * as T from 'three'
 import { createWoodwork } from './woodwork'
 import { createCello } from './cello'
 import { createMusicianChair } from './musicianChair'
 import { createRug, pile } from './rug'
 import { createBanquette } from './banquette'
-import { room } from './room'
 import plan from './music-arrangement.json'
 import type { SurfaceSet } from './architecture'
 
 /** Le vernis réfléchit la salle à sa vraie place, et non comme un décor à l'infini. */
-function reflectRoom(material: T.MeshStandardMaterial, probe: T.Vector3) {
+function reflectRoom(material: T.MeshStandardMaterial, probe: T.Vector3, {room}: Plan) {
   const earlier = material.onBeforeCompile, key = material.customProgramCacheKey()
   material.onBeforeCompile = (shader, renderer) => {
     earlier.call(material,shader,renderer)
@@ -26,8 +26,8 @@ function reflectRoom(material: T.MeshStandardMaterial, probe: T.Vector3) {
   material.customProgramCacheKey = () => key+'-reflet'
 }
 
-export function install(scene: T.Scene, surfaces: SurfaceSet) {
-  scene.add(createWoodwork(surfaces.oak,surfaces.ceiling))
+export function install(scene: T.Scene, surfaces: SurfaceSet, context: Plan) {
+  scene.add(createWoodwork(surfaces.oak,surfaces.ceiling,context))
   // Comme entre deux morceaux : le violoncelle appuyé contre la chaise, l'archet sur l'assise.
   const cello = createCello(), ensemble = new T.Group()
   ensemble.name = 'En attendant de reprendre'
@@ -42,7 +42,7 @@ export function install(scene: T.Scene, surfaces: SurfaceSet) {
   cello.bow.rotation.x = -Math.PI/2
   laid.add(cello.bow)
   ensemble.add(createMusicianChair(surfaces.oak),cello.group,laid)
-  scene.add(ensemble,createRug(surfaces.ceiling,plan.rug.x,plan.rug.z,plan.rug.size))
+  scene.add(ensemble,createRug(surfaces.ceiling,plan.rug.x,plan.rug.z,plan.rug.size,context))
   const seat = plan.bench
   scene.add(createBanquette(surfaces.oak,seat))
   ensemble.updateMatrixWorld(true)
@@ -92,7 +92,7 @@ export function install(scene: T.Scene, surfaces: SurfaceSet) {
           if (!(m instanceof T.MeshStandardMaterial) || seen.has(m)) continue
           seen.add(m)
           m.envMap = env.texture
-          reflectRoom(m,camera.position)
+          reflectRoom(m,camera.position,context)
           m.needsUpdate = true
         }
       })

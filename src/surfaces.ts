@@ -1,5 +1,9 @@
 import * as THREE from 'three'
 
+// The finishes repeat at the same scale in every room. Share their GPU
+// textures while keeping material colours and lighting independent.
+const finishes = new Map<string,THREE.Texture>()
+
 /** UVs are in metres. The oak grain runs along V. */
 export function createSurfaces(): {
   floor: THREE.MeshStandardMaterial
@@ -16,7 +20,10 @@ export function createSurfaces(): {
     roughness?: number,
   ) {
     function texture(file: string) {
+      const shared = finishes.get(file)
+      if (shared) return shared
       const map = loader.load(file)
+      finishes.set(file,map)
       map.wrapS = map.wrapT = THREE.RepeatWrapping
       map.repeat.set(1 / width, 1 / height)
       map.anisotropy = 8

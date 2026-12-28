@@ -1,6 +1,6 @@
 import * as T from 'three'
-import { buildRoom, illuminate } from './architecture'
-import { mount } from './layout'
+import { architecture, type Opening } from './architecture'
+import { layout as hanging } from './layout'
 import { createTree } from './tree'
 import { createGarden, gravel } from './garden'
 import { createParkChairs } from './parkChair'
@@ -9,7 +9,8 @@ import gardenPlan from './garden-arrangement.json'
 import { createFrame } from './frame'
 import { createWalk, type Barrier } from './walk'
 import { createWeather, type Weather } from './weather'
-import { room as R, roomName } from './room'
+import { roomPlan, roomName, type RoomName } from './room'
+import { sunThroughOculus } from './oculus'
 
 const V=T.Vector3
 export type Work = {
@@ -20,14 +21,12 @@ export type Work = {
   /** Les gravures de la gamme jouent leur note. */
   note?:string; midi?:number
 }
-const sculptureRoom = roomName==='sculpture', musicRoom = roomName==='music', jewelRoom = roomName==='jewel'
 export const couple:Work={title:'Couple',year:'',id:0,code:'couple',kind:'Sculpture',
   medium:'Calcaire du Jura sculpté',support:'',detail:'',dimensions:'80 × 30 × 30 cm',width:.3,height:.8,ratio:.375}
 
-function plant(scene:T.Scene):Barrier[]{
+function plant(scene:T.Scene, [gx,gz]:number[]):Barrier[]{
   const garden=createGarden()
   const maple=createTree()
-  const [gx,gz]=R.garden!
   garden.position.set(gx,0,gz)
   maple.position.copy(garden.position)
   scene.add(garden,maple,...createParkChairs(layout.parkChairs))
@@ -41,23 +40,23 @@ const compact = matchMedia('(pointer:coarse)').matches
 const reduced = matchMedia('(prefers-reduced-motion:reduce)')
 const asset = (name:string)=>'/collection/'+name+'.webp'
 
-export async function startTour(canvas: HTMLCanvasElement, works: Work[], hooks:{
+export type TourHooks = {
   select:(i:number)=>void; inspect:()=>void; manual:()=>void; progress:(n:number)=>void
   /** Une corde du violoncelle, ou une gravure devant laquelle passe le visiteur. */
   key:(midi:number,pan:number)=>void; pass:(midi:number)=>void
   /** Le visiteur s'approche du violoncelle, qu'il atteint dans `seconds`. */
   meet:(seconds:number)=>void
-}, initial:Weather) {
+}
+
+/** All coordinates, including light probes, shadows and picks, stay local to the gallery. */
+export async function gallery(roomName:RoomName, renderer:T.WebGLRenderer, camera:T.PerspectiveCamera,
+  works:Work[], door?:Opening) {
   const scene=new T.Scene()
-  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
-  renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFShadowMap
-  renderer.shadowMap.autoUpdate=false
-  renderer.toneMapping=T.ACESFilmicToneMapping
-  renderer.toneMappingExposure=1.02
-  const camera = new T.PerspectiveCamera(58,1,.028,45)
-  let selected=-1
-  let dirty=true
+  const plan=roomPlan(roomName)
+  const {room:R}=plan
+  const {mount}=hanging(plan)
+  const {buildRoom,illuminate}=architecture(plan,door)
+  const sculptureRoom = roomName==='sculpture', musicRoom = roomName==='music', jewelRoom = roomName==='jewel'
   const home = () => {
     const portrait=camera.aspect<.94
     if(sculptureRoom) return {
@@ -74,34 +73,15 @@ export async function startTour(canvas: HTMLCanvasElement, works: Work[], hooks:
     const target = portrait ? new V(-.65,1.72,5.9) : new V(.45,1.72,5.9)
     return {position,target}
   }
-  function resize(){
-    const w=canvas.clientWidth, h=canvas.clientHeight
-    camera.aspect=w/h
-    camera.fov = T.MathUtils.clamp(2*Math.atan(1.005/Math.pow(camera.aspect, .98))*180/Math.PI, 47, 80)
-    camera.updateProjectionMatrix()
-    const pixelRatio = Math.min(devicePixelRatio,compact?1.65:2, Math.sqrt((compact?2100000:4200000)/(w*h)))
-    renderer.setPixelRatio(pixelRatio)
-    renderer.setSize(w,h,false)
-    dirty=true
-  }
-  resize()
-  camera.position.copy(home().position)
-  camera.lookAt(home().target)
   const alternate=sculptureRoom?await import('./sculpture'):null
   const recital=musicRoom?await import('./music'):null
   const casket=jewelRoom?await import('./jewel'):null
-  const failed:string[] = []
-  const loaded = new Promise<void>((resolve,reject)=>{
-    T.DefaultLoadingManager.onProgress=(_,complete,total)=>hooks.progress(complete/total)
-    T.DefaultLoadingManager.onError=url=>failed.push(url)
-    T.DefaultLoadingManager.onLoad=()=>failed.length?reject(new Error('Textures: '+failed.join(', '))):resolve()
-  })
   const surfaces=buildRoom(scene)
-  const lights=illuminate(scene,compact)
-  const weather=createWeather(scene,renderer,lights,()=>reduced.matches)
-  const installation=alternate?.install(scene,surfaces)
-  const cello=recital?.install(scene,surfaces)
-  const obstacles=(installation??cello??casket?.install(scene,surfaces))?.obstacles??plant(scene)
+  const lights=illuminate(scene,compact || !!door)
+  const weather=createWeather(scene,renderer,lights,()=>reduced.matches,plan)
+  const installation=alternate?.install(scene,surfaces,plan)
+  const cello=recital?.install(scene,surfaces,plan)
+  const obstacles=(installation??cello??casket?.install(scene,surfaces,plan))?.obstacles??plant(scene,R.garden!)
   const offset=sculptureRoom?1:0
   const square=roomName==='garden'?gardenPlan.frame:casket?.frame
   const loader=new T.TextureLoader()
@@ -119,9 +99,6 @@ export async function startTour(canvas: HTMLCanvasElement, works: Work[], hooks:
     scene.add(frame)
     return {frame,normal,base}
   })
-  const ray=new T.Raycaster()
-  const coords=new T.Vector2()
-  const plane=new T.Plane(new V(0,1,0),0)
   // Test only the wall rectangles for interactive picking, never 15k leaves.
   const hitBoxes:T.Mesh[]=paintings.map(({frame,base,normal},i)=>{
     const w=frame.userData.width as number,h=frame.userData.height as number
@@ -133,6 +110,65 @@ export async function startTour(canvas: HTMLCanvasElement, works: Work[], hooks:
     return hit
   })
   if(installation)hitBoxes.push(...installation.hitBoxes)
+  function pose(i:number) {
+    let {position,target}=home()
+    if(i>=0 && i<offset && installation){
+      const pose=installation.approach(camera)
+      target=pose.target
+      position=pose.position
+    } else if(i>=0){
+      const {base,frame,normal}=paintings[i-offset]
+      const fov=2*Math.tan(camera.fov*Math.PI/360)
+      const depth=Math.max(frame.userData.height/.63,frame.userData.width/(camera.aspect*.72))/fov
+      target=base.clone()
+      position=base.clone().addScaledVector(normal,Math.min(depth+.06,jewelRoom?2.05:3.32))
+    }
+    return {position,target}
+  }
+  function finish(initial:Weather) {
+    if(plan.softSun) sunThroughOculus(scene,lights.sun,plan)
+    renderer.shadowMap.needsUpdate=true
+    ;(installation??cello)?.reflect(renderer)
+    weather.survey()
+    weather.set(initial,true)
+  }
+  return {scene, R, home, hitBoxes, paintings, offset, obstacles, installation, cello, weather, pose, finish}
+}
+
+export async function startTour(canvas: HTMLCanvasElement, works: Work[], hooks:TourHooks, initial:Weather) {
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance',alpha:false})
+  renderer.shadowMap.enabled=true
+  renderer.shadowMap.type=T.PCFShadowMap
+  renderer.shadowMap.autoUpdate=false
+  renderer.toneMapping=T.ACESFilmicToneMapping
+  renderer.toneMappingExposure=1.02
+  const camera = new T.PerspectiveCamera(58,1,.028,45)
+  let selected=-1
+  let dirty=true
+  function resize(){
+    const w=canvas.clientWidth, h=canvas.clientHeight
+    camera.aspect=w/h
+    camera.fov = T.MathUtils.clamp(2*Math.atan(1.005/Math.pow(camera.aspect, .98))*180/Math.PI, 47, 80)
+    camera.updateProjectionMatrix()
+    const pixelRatio = Math.min(devicePixelRatio,compact?1.65:2, Math.sqrt((compact?2100000:4200000)/(w*h)))
+    renderer.setPixelRatio(pixelRatio)
+    renderer.setSize(w,h,false)
+    dirty=true
+  }
+  resize()
+  const failed:string[] = []
+  const loaded = new Promise<void>((resolve,reject)=>{
+    T.DefaultLoadingManager.onProgress=(_,complete,total)=>hooks.progress(complete/total)
+    T.DefaultLoadingManager.onError=url=>failed.push(url)
+    T.DefaultLoadingManager.onLoad=()=>failed.length?reject(new Error('Textures: '+failed.join(', '))):resolve()
+  })
+  const {scene,R,home,hitBoxes,paintings,offset,obstacles,installation,cello,weather,pose,finish}=
+    await gallery(roomName,renderer,camera,works)
+  camera.position.copy(home().position)
+  camera.lookAt(home().target)
+  const ray=new T.Raycaster()
+  const coords=new T.Vector2()
+  const plane=new T.Plane(new V(0,1,0),0)
   function pick(x:number,y:number) {
     const rect=canvas.getBoundingClientRect()
     coords.set((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2)
@@ -182,18 +218,7 @@ export async function startTour(canvas: HTMLCanvasElement, works: Work[], hooks:
   })
   function go(i:number,snap=false) {
     selected=i
-    let {position,target}=home()
-    if(i>=0 && i<offset && installation){
-      const pose=installation.approach(camera)
-      target=pose.target
-      position=pose.position
-    } else if(i>=0){
-      const {base,frame,normal}=paintings[i-offset]
-      const fov=2*Math.tan(camera.fov*Math.PI/360)
-      const depth=Math.max(frame.userData.height/.63,frame.userData.width/(camera.aspect*.72))/fov
-      target=base.clone()
-      position=base.clone().addScaledVector(normal,Math.min(depth+.06,jewelRoom?2.05:3.32))
-    }
+    const {position,target}=pose(i)
     const distance=camera.position.distanceTo(position)
     const seconds=snap||reduced.matches?0:Math.min(2.35,.78+distance*.18)
     walk.go(position,target,seconds)
@@ -214,11 +239,7 @@ export async function startTour(canvas: HTMLCanvasElement, works: Work[], hooks:
     if(selected>=0) go(selected,true)
   })
   await loaded
-  renderer.shadowMap.needsUpdate=true
-  // Capture the chairs' reflections under a clear sky, then bring in the weather.
-  ;(installation??cello)?.reflect(renderer)
-  weather.survey()
-  weather.set(initial,true)
+  finish(initial)
   renderer.render(scene,camera)
   let previous=performance.now()
   let open=true

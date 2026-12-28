@@ -9,7 +9,13 @@ import { kinds, type Kind, type Weather } from './weather'
 import { createMagnifier } from './magnifier'
 import { copy } from './strings'
 import { startTour, couple, type Work } from './tour'
-import { names, roomName } from './room'
+import { names, roomName as initialRoom, type RoomName } from './room'
+import type { LocationState, startSpiral } from './spiral'
+
+const spiral=document.body.hasAttribute('data-spiral')
+const withLift=new URLSearchParams(location.search).get('ascenseur')==='1'
+let museum:Awaited<ReturnType<typeof startSpiral>>|undefined
+let roomName:RoomName|undefined=spiral?undefined:initialRoom
 
 const $ = <E extends HTMLElement = HTMLElement>(id:string)=>document.getElementById(id) as E
 const button = (id:string)=>$<HTMLButtonElement>(id)
@@ -75,13 +81,13 @@ function rooms(){
   for(const image of layouts.querySelectorAll('img')){
     if(!image.hasAttribute('src'))image.src='/collection/'+image.dataset.room+'-room.webp'
   }
-  for(const name of names){
+  for(const name of museum?.order??names){
     const link=$<HTMLAnchorElement>(name+'-link')
     const here=name===roomName
-    link.href='?room='+name+(language==='en'?'&lang=en':'')
+    link.href=spiral?'#'+name:'?room='+name+(language==='en'?'&lang=en':'')
     link.setAttribute('aria-current',here?'page':'false')
     link.querySelector('i')!.replaceChildren(icon(here?'check':'arrow'))
-    link.onclick=here?e=>{e.preventDefault();closeModal()}:null
+    link.onclick=spiral?e=>{e.preventDefault();closeModal();manual();museum?.shortcut(name)}:here?e=>{e.preventDefault();closeModal()}:null
   }
   openModal(layouts)
 }
@@ -253,6 +259,7 @@ function setLanguage() {
     e.title=label
     e.setAttribute('aria-label',label)
   }
+  if(museum&&!roomName)$('count').textContent=museum.order.length+' '+t('rooms')
   document.title=document.querySelector('h1')!.textContent+' — Coralie Hirschi'
   showAmbience()
   updateCaption()
@@ -281,7 +288,7 @@ function closeModal(){
   canvas.focus({preventScroll:true})
 }
 function manual(){
-  $('hints').classList.add('hidden')
+  if(!spiral||museum)$('hints').classList.add('hidden')
   clearTimeout(arrival)
   if(current!==-1){
     current=-1
@@ -297,8 +304,8 @@ function select(i:number){
   else if(i>=0) inspect()
 }
 function home(){
-  $('hints').classList.remove('hidden')
   select(-1)
+  $('hints').classList.remove('hidden')
 }
 function step(delta:number){
   const i=(current+delta+works.length)%works.length
@@ -373,7 +380,7 @@ function index(){
 $('catalogue').onclick=index
 $('help').onclick=()=>openModal(guide)
 $('home').onclick=$('leave').onclick=$('reset').onclick=home
-$('start').onclick=()=>select(0)
+$('start').onclick=()=>{if(museum&&!roomName){manual();museum.climb();canvas.focus()}else select(0)}
 $('back').onclick=$('prev').onclick=()=>step(-1)
 $('forward').onclick=$('next').onclick=()=>step(1)
 $('inspect').onclick=inspect
@@ -402,7 +409,7 @@ document.addEventListener('fullscreenchange',()=>{
   setLanguage()
 })
 window.addEventListener('keydown',e=>{
-  if(!works.length || e.metaKey || e.ctrlKey || e.altKey)return
+  if((!works.length&&!museum) || e.metaKey || e.ctrlKey || e.altKey)return
   if (active && active!==viewer)return
   if(panel && e.key==='Escape'){
     const opener=$(panel)
@@ -427,25 +434,95 @@ window.addEventListener('keydown',e=>{
   else if(e.key==='?') openModal(guide)
 })
 
-for(const slot of document.querySelectorAll<HTMLElement>('[data-t=room]'))slot.dataset.t=roomName+'Room'
-$('count').dataset.t=roomName+'Count'
-if(roomName==='music'||roomName==='jewel'){
-  for(const heading of document.querySelectorAll<HTMLElement>('.exhibition'))heading.dataset.t=roomName
+const slots=document.querySelectorAll<HTMLElement>('[data-t=room]')
+function signage(state?:LocationState){
+  for(const slot of slots)slot.dataset.t=roomName?roomName+'Room':state?.ground?'ground':'ramp'
+  $('count').dataset.t=roomName?roomName+'Count':'rooms'
+  for(const heading of document.querySelectorAll<HTMLElement>('.exhibition')){
+    if(spiral)heading.dataset.t=roomName??'spiral'
+    else if(roomName==='music'||roomName==='jewel')heading.dataset.t=roomName
+  }
+  for(const only of document.querySelectorAll<HTMLElement>('[data-only]'))only.hidden=only.dataset.only!==roomName
+  document.querySelector<HTMLElement>('[data-weather=storm]')!.hidden=!spiral&&roomName==='music'
+  if(!state)return
+  $('catalogue').hidden=!roomName
+  $('return-ramp').hidden=!roomName||state.busy
+  $('board').hidden=!withLift||state.level<0||state.ride||state.busy
+  $('stops').hidden=!state.ride||state.busy
+  $('start').hidden=state.busy||state.ride
+  $('start').querySelector('span')!.dataset.t=roomName?'start':state.ground?'climb':state.descend?'descend':state.top?'summit':'continue'
+  if(state.ride||state.busy)document.querySelector<HTMLElement>('h1')!.dataset.t=state.busy?'travel':'lift'
 }
-document.querySelector<HTMLElement>('[data-weather=storm]')!.hidden=roomName==='music'
-for(const only of document.querySelectorAll<HTMLElement>('[data-only]'))only.hidden=only.dataset.only!==roomName
+signage()
+if(spiral){
+  $('variant').setAttribute('aria-checked',String(withLift))
+  $('variant').onclick=()=>{
+    const url=new URL(location.href)
+    url.searchParams.set('ascenseur',withLift?'0':'1')
+    url.searchParams.set('lang',language)
+    location.assign(url)
+  }
+  $('return-ramp').onclick=()=>{museum?.leave();canvas.focus()}
+  $('board').onclick=()=>{museum?.board();canvas.focus()}
+}
+function prepareStops(order:RoomName[]){
+  const destinations=$('destinations')
+  for(const [k,name] of (['ground',...order] as const).entries()){
+    if(k){
+      const chooser=document.querySelector('.layouts')!
+      let link=$<HTMLAnchorElement>(name+'-link')
+      if(!link){
+        link=chooser.firstElementChild!.cloneNode(true) as HTMLAnchorElement
+        link.id=name+'-link'
+        link.querySelector('img')!.dataset.room=name
+        link.querySelector('span')!.dataset.t=name+'Room'
+        link.querySelector('strong')!.dataset.t=name
+      }
+      chooser.append(link)
+    }
+    const stop=document.createElement('button')
+    const n=document.createElement('small')
+    n.textContent=number(k)
+    const label=document.createElement('span')
+    label.dataset.t=name
+    stop.append(n,label)
+    stop.onclick=()=>{museum?.ride(k);canvas.focus()}
+    destinations.append(stop)
+  }
+}
+function locationChanged(state:LocationState,collection:Work[]){
+  if(roomName!==state.room){
+    current=-1
+    hush()
+    clearTimeout(arrival)
+    roomName=state.room
+    works=collection
+    $('grid').replaceChildren()
+    createIndex()
+  }
+  signage(state)
+  setLanguage()
+}
 setLanguage()
 $('museum').inert=true
 async function start(){
-  const response=await fetch('/collection/'+(roomName==='sculpture'?'works':roomName)+'.json')
-  if(!response.ok) throw Error('Missing local collection')
-  works=await response.json()
-  if(roomName==='sculpture')works.unshift(couple)
-  createIndex()
-  tour=await startTour(canvas,works,{select,manual,inspect,progress:n=>$('progress').style.transform='scaleX('+n+')',
-    pass:midi=>{hush();sing(midi)},
-    meet:seconds=>{wantSound();chant(Math.max(.3,seconds*.7))},
-    key:(midi,pan)=>{hush();wantSound();ambience.play(midi,.7,pan)}},weather)
+  const hooks={select,manual,inspect,progress:(n:number)=>$('progress').style.transform='scaleX('+n+')',
+    pass:(midi:number)=>{hush();sing(midi)},
+    meet:(seconds:number)=>{wantSound();chant(Math.max(.3,seconds*.7))},
+    key:(midi:number,pan:number)=>{hush();wantSound();ambience.play(midi,.7,pan)}}
+  if(spiral){
+    const {startSpiral}=await import('./spiral')
+    tour=museum=await startSpiral(canvas,{...hooks,location:locationChanged},weather,withLift)
+    prepareStops(museum.order)
+    setLanguage()
+  }else{
+    const response=await fetch('/collection/'+(roomName==='sculpture'?'works':roomName)+'.json')
+    if(!response.ok) throw Error('Missing local collection')
+    works=await response.json()
+    if(roomName==='sculpture')works.unshift(couple)
+    createIndex()
+    tour=await startTour(canvas,works,hooks,weather)
+  }
   document.body.dataset.ready='true'
   $('museum').inert=false
   $('splash').setAttribute('aria-hidden','true')

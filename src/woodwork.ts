@@ -1,7 +1,7 @@
+import type { Plan } from './room'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { mount, count } from './layout'
-import { clear, rail as fromWall, room, softSun } from './room'
+import { layout } from './layout'
 import { ceilingPaint } from './paint'
 
 type Section = [across: number, drop: number, shade?: number]
@@ -58,7 +58,9 @@ function turned(profile: Turning[]) {
  * La rampe et les spots prennent la peinture et la lumière du plafond pour s'y
  * fondre ; seules les verrières restent en chêne.
  */
-export function createWoodwork(oak: THREE.MeshStandardMaterial, ceiling: THREE.MeshStandardMaterial): THREE.Group {
+export function createWoodwork(oak: THREE.MeshStandardMaterial, ceiling: THREE.MeshStandardMaterial, plan: Plan): THREE.Group {
+  const {clear,rail:fromWall,room,softSun} = plan
+  const {mount,count} = layout(plan)
   const group = new THREE.Group()
   group.name = 'Oak lighting and roof lanterns'
   const { height, top } = room
@@ -205,7 +207,7 @@ export function createWoodwork(oak: THREE.MeshStandardMaterial, ceiling: THREE.M
     group.add(mesh)
   }
   if (wood.length) batch('Oak rails, glazing bars and lamp housings', wood, timber)
-  const paint = ceilingPaint(ceiling)
+  const paint = ceilingPaint(ceiling, plan)
   paint.vertexColors = true
   for (const part of fittings) part.setAttribute('color',
     new THREE.Float32BufferAttribute(new Array(part.attributes.position.count * 3).fill(0.9), 3))

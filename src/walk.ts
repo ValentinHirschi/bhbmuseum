@@ -7,7 +7,7 @@ const { clamp, degToRad } = THREE.MathUtils
 const padding = 0.42
 const eps = 1e-7
 
-function expand(b: Barrier, amount: number): Barrier {
+export function expand(b: Barrier, amount: number): Barrier {
   return {
     minX: b.minX - amount, maxX: b.maxX + amount,
     minZ: b.minZ - amount, maxZ: b.maxZ + amount,
@@ -15,12 +15,12 @@ function expand(b: Barrier, amount: number): Barrier {
 }
 
 // Signed distance in the square footprint used for walking clearance.
-function gap(p: THREE.Vector3, b: Barrier) {
+export function gap(p: THREE.Vector3, b: Barrier) {
   return Math.max(b.minX - p.x, p.x - b.maxX, b.minZ - p.z, p.z - b.maxZ)
 }
 
 // A nearest free point is either the click, an edge projection or an intersection.
-function floorPoint(p: THREE.Vector3, room: Barrier, blocks: Barrier[], height: number) {
+export function floorPoint(p: THREE.Vector3, room: Barrier, blocks: Barrier[], height: number) {
   const xs = [clamp(p.x, room.minX, room.maxX)]
   const zs = [clamp(p.z, room.minZ, room.maxZ)]
   for (const b of blocks) {
@@ -90,7 +90,7 @@ function route(start: THREE.Vector3, end: THREE.Vector3, room: Barrier, blocks: 
   }
 }
 
-function makePath(from: THREE.Vector3, to: THREE.Vector3, bounds: Barrier, obstacles: Barrier[]) {
+export function makePath(from: THREE.Vector3, to: THREE.Vector3, bounds: Barrier, obstacles: Barrier[]) {
   const start = from.clone().setY(0), end = to.clone().setY(0)
   // Preserve exact scripted endpoints close to a wall or object. Try a smaller
   // clearance only if the usual one would close off a passage.
@@ -133,6 +133,8 @@ export function createWalk(
   camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement,
   bounds: Barrier, obstacles: Barrier[],
   onTap: (x: number, y: number) => void, onManual: () => void,
+  // A non-planar site can supply its own slide and tangent correction.
+  surface?: (dx:number,dz:number)=>number,
 ) {
   const eye = camera.position.y
   const room = expand(bounds, -padding)
@@ -211,6 +213,11 @@ export function createWalk(
   // Split motion into short steps and resolve each axis independently to slide
   // along furniture instead of stopping dead on a diagonal approach.
   function slide(dx: number, dz: number) {
+    if (surface) {
+      yaw += surface(dx,dz)
+      orient()
+      return
+    }
     const p = camera.position
     const n = Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / 0.06)
     for (let i = 0; i < n; i++) {
@@ -368,5 +375,10 @@ export function createWalk(
     canvas.style.touchAction = previousTouch
   }
 
-  return { update, go, walkTo, setEnabled, dispose, moving }
+  function sync() {
+    const pose = new THREE.Euler().setFromQuaternion(camera.quaternion,'YXZ')
+    yaw = pose.y
+    pitch = pose.x
+  }
+  return { update, go, walkTo, setEnabled, dispose, moving, sync, reset }
 }

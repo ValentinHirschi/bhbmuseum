@@ -1,9 +1,7 @@
+import type { Plan } from './room'
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { clear, room } from './room'
 
-/** Hauteur des toiles, tendues dans le puits de lumière juste au-dessus du plafond. */
-const level = room.height + .06
 /** Flèche au centre de chaque toile. */
 const sag = .034
 /** Côté du motif tissé en mètres, et sa finesse en fils. */
@@ -57,7 +55,8 @@ function weave() {
  * le temps qu'il fait, comme les vitres diffusantes, dont elle partage le nom de matériau
  * (voir weather.ts).
  */
-export function createLinen() {
+export function createLinen({room, clear}: Plan) {
+  const level = room.height + .06
   const cloths = room.openings.slice(0, clear).map(([x0, x1, z0, z1], n) => {
     const w = x1 - x0, d = z1 - z0
     // La face visible regarde le sol.

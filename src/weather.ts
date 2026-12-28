@@ -1,8 +1,9 @@
+import type { Plan } from './room'
 import * as T from 'three'
 import { createSky } from './sky'
 import { createWeatherGlass } from './weatherGlass'
 import { createPrecipitation } from './precipitation'
-import { daylight, type Lights } from './architecture'
+import { type Lights } from './architecture'
 
 export const kinds = ['clear', 'clouds', 'storm', 'snow'] as const
 export type Kind = typeof kinds[number]
@@ -33,11 +34,11 @@ const lightning = new T.Color(.68, .82, 1)
 const lamplight = new T.Color(1, .85, .69)
 const panel = new T.Color(0xf9fbff)
 
-export function createWeather(scene: T.Scene, renderer: T.WebGLRenderer, { sun, hemi }: Lights,
-  still: () => boolean) {
-  const sky = createSky(scene)
-  const glass = createWeatherGlass(scene)
-  const precipitation = createPrecipitation(scene)
+export function createWeather(scene: T.Scene, renderer: T.WebGLRenderer, { sun, hemi, daylight }: Lights,
+  still: () => boolean, plan:Plan) {
+  const sky = createSky(scene,plan.toSun)
+  const glass = createWeatherGlass(scene,plan)
+  const precipitation = createPrecipitation(scene,plan)
   const clear = { sun: sun.intensity, hemi: hemi.intensity, exposure: renderer.toneMappingExposure,
     radius: sun.shadow.radius, tint: hemi.color.clone(), ground: hemi.groundColor.clone() }
 

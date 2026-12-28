@@ -26,11 +26,15 @@ export type Room = {
   hang: number[][]; faces: Face[]
 }
 /** Le Jardin et la Sculpture partagent les murs, mais pas l'accrochage. */
-export const room: Room = { garden, sculpture: garden, music, jewel }[roomName]
-export const rail = room.rail ?? 1.65
-export const clear = room.clear ?? 1
-/** Salles 3 et 4 : le contour du soleil est calculé (voir oculus.ts), le plafond ne porte pas d'ombre. */
-export const softSun = !!room.oculus || clear > 1
+export function roomPlan(roomName:RoomName) {
+  const room: Room = { garden, sculpture: garden, music, jewel }[roomName]
+  const rail = room.rail ?? 1.65
+  const clear = room.clear ?? 1
+  /** Salles 3 et 4 : le contour du soleil est calculé (voir oculus.ts), le plafond ne porte pas d'ombre. */
+  const softSun = !!room.oculus || clear > 1
 
-/** Direction du soleil. En salles 3 et 4, plus haut : la lumière tombe sous la verrière, au centre. */
-export const toSun = { garden: [5.5, 12, -3.65], sculpture: [5.5, 12, -3.65], music: [3.43, 12, -1.86], jewel: [1.5, 12, -1] }[roomName]
+  /** Direction du soleil. En salles 3 et 4, plus haut : la lumière tombe sous la verrière, au centre. */
+  const toSun = { garden: [5.5, 12, -3.65], sculpture: [5.5, 12, -3.65], music: [3.43, 12, -1.86], jewel: [1.5, 12, -1] }[roomName]
+  return {roomName,room,rail,clear,softSun,toSun}
+}
+export type Plan = ReturnType<typeof roomPlan>

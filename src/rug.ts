@@ -1,5 +1,5 @@
+import type { Plan } from './room'
 import * as T from 'three'
-import { room } from './room'
 
 /** Épaisseur de la laine : ce qui est posé dessus se relève d'autant. */
 export const pile = .006
@@ -16,7 +16,7 @@ const load = (name: string, colour = true) => {
  * Sofreh carré tissé à plat, à franges sur deux côtés. Il reçoit la lumière
  * cuite du sol, à l'endroit où il est posé, et le soleil en direct.
  */
-export function createRug(ceiling: T.MeshStandardMaterial, x: number, z: number, size: number) {
+export function createRug(ceiling: T.MeshStandardMaterial, x: number, z: number, size: number, {room}: Plan) {
   const group = new T.Group()
   group.name = 'Sofreh'
   const { o, u, v, atlas } = room.faces.find(face => face.kind === 'floor')!
@@ -29,11 +29,12 @@ export function createRug(ceiling: T.MeshStandardMaterial, x: number, z: number,
     return geometry.setAttribute('uv1', new T.Float32BufferAttribute(light, 2))
   }
   // La matière du plafond apporte déjà la lumière cuite et la météo.
+  const compile = ceiling.onBeforeCompile
   const wool = (map: T.Texture) => {
     const m = ceiling.clone()
     // La laine boit le soleil et garde ses couleurs à l'ombre : rien ne doit éclater.
     m.onBeforeCompile = (shader, renderer) => {
-      ceiling.onBeforeCompile(shader, renderer)
+      compile.call(ceiling, shader, renderer)
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>',
         '#include <lights_fragment_end>\nreflectedLight.directDiffuse *= .62;\nreflectedLight.directSpecular *= .2;')
     }

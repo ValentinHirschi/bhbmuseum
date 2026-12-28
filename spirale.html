@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+  <meta name="theme-color" content="#eeebe4"/>
+  <meta name="robots" content="noindex, nofollow"/>
+  <title>Entre ciel et eau — Coralie Hirschi</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml"/>
+  <link rel="stylesheet" href="/src/style.css"/>
+  <link rel="stylesheet" href="/src/spiral.css"/>
+</head>
+<body data-spiral>
+  <main id="museum">
+    <canvas id="gallery" aria-label="Salle d’exposition en 3D" tabindex="0"></canvas>
+    <div class="vignette"></div>
+    <header id="topbar">
+      <button class="brand" id="home" data-label="return">
+        <span class="monogram">.bhb.</span><span class="artist">Coralie Hirschi</span>
+      </button>
+      <nav>
+        <button class="glass pill" id="rooms" data-label="rooms"><i data-icon="layers"></i><span data-t="rooms"></span></button>
+        <button class="glass pill" id="catalogue" data-label="list"><i data-icon="grid"></i><span data-t="list"></span></button>
+        <div id="ambience">
+          <div class="menu">
+            <button class="glass round" id="weather" data-label="weather" aria-expanded="false" aria-controls="weather-panel"><i data-icon="clear"></i></button>
+            <div class="panel" id="weather-panel" role="group" aria-labelledby="weather-heading" hidden>
+              <h2 id="weather-heading" data-t="weather"></h2>
+              <div class="skies">
+              <button data-weather="clear"><i data-icon="clear"></i><span data-t="clear"></span></button>
+              <button data-weather="clouds"><i data-icon="clouds"></i><span data-t="clouds"></span></button>
+              <button data-weather="storm"><i data-icon="storm"></i><span data-t="storm"></span></button>
+              <button data-weather="snow"><i data-icon="snow"></i><span data-t="snow"></span></button>
+              </div>
+              <label for="cover"><span data-t="cover"></span><output id="cover-value" for="cover"></output></label>
+              <input type="range" id="cover" min="0" max="100" step="1"/>
+            </div>
+          </div>
+          <div class="menu" data-only="music" hidden>
+            <button class="glass round" id="sound" data-label="celloSound" aria-expanded="false" aria-controls="sound-panel"><i data-icon="mute"></i></button>
+            <div class="panel" id="sound-panel" role="group" aria-labelledby="sound-heading" hidden>
+              <h2 id="sound-heading" data-t="celloSound"></h2>
+              <label for="volume"><span data-t="volume"></span><output id="volume-value" for="volume"></output></label>
+              <div class="volume">
+                <button class="round subtle" id="mute"><i data-icon="mute"></i></button>
+                <input type="range" id="volume" min="0" max="100" step="1"/>
+              </div>
+            </div>
+          </div>
+        </div>
+        <button class="glass round" id="lang" aria-label="English" title="English">EN</button>
+        <button class="glass round" id="help" data-label="help"><i data-icon="help"></i></button>
+        <button class="glass round" id="full" data-label="full"><i data-icon="full"></i></button>
+      </nav>
+    </header>
+    <div id="lift-tools">
+      <button id="variant" class="glass pill" role="switch"><span class="switch"></span><span data-t="lift"></span></button>
+      <button class="glass pill" id="return-ramp" hidden><i data-icon="back"></i><span data-t="returnRamp"></span></button>
+      <button id="board" class="glass pill" hidden><span data-t="board"></span><i data-icon="arrow"></i></button>
+    </div>
+    <div id="stops" class="glass" hidden>
+      <div class="eyebrow" data-t="lift"></div>
+      <div id="destinations"></div>
+    </div>
+    <div id="entrance" class="footer">
+      <div class="room-name">
+        <div class="eyebrow"><span data-t="room"></span><span class="rule"></span><span id="count" data-t="gardenCount"></span></div>
+        <h1 class="exhibition">Entre ciel et eau</h1>
+      </div>
+      <div class="hints" id="hints">
+        <span><i data-icon="drag"></i><span data-t="drag"></span></span>
+        <span><i data-icon="click"></i><span data-t="move"></span></span>
+        <span data-only="music"><i data-icon="music"></i><span data-t="play"></span></span>
+      </div>
+      <button id="start" class="action"><span data-t="start"></span><i data-icon="arrow"></i></button>
+    </div>
+    <div class="footer" id="focus" hidden>
+      <div class="caption" aria-live="polite">
+        <div class="eyebrow" id="number"></div>
+        <h2 id="caption-title"></h2>
+        <div id="caption-meta"></div>
+      </div>
+      <div class="arrows">
+        <button class="round glass" id="prev" data-label="prev"><i data-icon="prev"></i></button>
+        <button class="round glass" id="next" data-label="next"><i data-icon="next"></i></button>
+      </div>
+      <div class="tools">
+        <button class="action" id="inspect"><i data-icon="zoom"></i><span data-t="detail"></span></button>
+        <button class="round glass" id="leave" data-label="return"><i data-icon="back"></i></button>
+      </div>
+    </div>
+  </main>
+  <dialog id="layouts" aria-labelledby="layout-heading">
+    <div class="sheet-head">
+      <h2 id="layout-heading" data-t="choose"></h2>
+      <button class="round subtle" data-close data-label="close" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div class="layouts">
+      <a id="garden-link" href="?room=garden">
+        <img data-room="garden" alt=""/>
+        <span class="eyebrow" data-t="gardenRoom"></span>
+        <strong data-t="garden"></strong><i></i>
+      </a>
+      <a id="sculpture-link" href="?room=sculpture">
+        <img data-room="sculpture" alt=""/>
+        <span class="eyebrow" data-t="sculptureRoom"></span>
+        <strong data-t="sculpture"></strong><i></i>
+      </a>
+      <a id="music-link" href="?room=music">
+        <img data-room="music" alt=""/>
+        <span class="eyebrow" data-t="musicRoom"></span>
+        <strong data-t="music"></strong><i></i>
+      </a>
+      <a id="jewel-link" href="?room=jewel">
+        <img data-room="jewel" alt=""/>
+        <span class="eyebrow" data-t="jewelRoom"></span>
+        <strong data-t="jewel"></strong><i></i>
+      </a>
+    </div>
+  </dialog>
+  <dialog id="works" aria-labelledby="works-heading">
+    <div class="sheet-head">
+      <div><div class="eyebrow" data-t="room"></div><h2 id="works-heading" class="exhibition">Entre ciel et eau</h2></div>
+      <button class="round subtle" data-close data-label="close" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div id="grid"></div>
+    <div class="credit">© Coralie Hirschi</div>
+  </dialog>
+  <dialog id="guide" aria-labelledby="guide-heading">
+    <div class="sheet-head">
+      <h2 id="guide-heading" data-t="help"></h2>
+      <button class="round subtle" data-close data-label="close" autofocus><i data-icon="close"></i></button>
+    </div>
+    <ul>
+      <li><i data-icon="drag"></i><span data-t="tipDrag"></span></li>
+      <li><i data-icon="click"></i><span data-t="tipWalk"></span></li>
+      <li><i data-icon="zoom"></i><span data-t="tipArt"></span></li>
+      <li data-only="music"><i data-icon="music"></i><span data-t="tipCello"></span></li>
+      <li><i data-icon="clouds"></i><span data-t="tipWeather"></span></li>
+      <li><i data-icon="keys"></i><span data-t="tipKeys"></span></li>
+    </ul>
+    <p class="sources" data-only="music" data-t="celloCredit"></p>
+    <button class="action dark" id="reset"><i data-icon="back"></i><span data-t="return"></span></button>
+  </dialog>
+  <dialog id="viewer" aria-labelledby="sheet-title">
+    <div class="lightbox">
+      <div id="image-area"><img id="original" draggable="false" alt=""/></div>
+      <canvas id="turntable" tabindex="0" hidden></canvas>
+      <div id="orbit-tip" hidden><i data-icon="rotate"></i><span data-t="rotate"></span></div>
+      <div class="scale-bar">
+        <button id="smaller" class="round" data-label="smaller"><i data-icon="minus"></i></button>
+        <button id="scale" data-label="fit">100%</button>
+        <button id="larger" class="round" data-label="larger"><i data-icon="plus"></i></button>
+      </div>
+    </div>
+    <aside>
+      <div class="sheet-head">
+        <span class="monogram">.bhb.</span>
+        <button class="round subtle" data-close data-label="close" autofocus><i data-icon="close"></i></button>
+      </div>
+      <section>
+        <div class="eyebrow" id="sheet-num"></div>
+        <h2 id="sheet-title"></h2>
+        <p id="sheet-name"></p>
+        <div id="angles" hidden>
+          <button data-angle="0">3D</button>
+          <button data-angle="1"></button><button data-angle="2"></button>
+          <button data-angle="3"></button><button data-angle="4"></button>
+        </div>
+        <p id="model-note" data-t="note" hidden></p>
+        <dl id="sheet-data"></dl>
+        <a id="source" target="_blank" rel="noopener noreferrer"><span data-t="source"></span><i data-icon="external"></i></a>
+      </section>
+      <div class="sheet-actions">
+        <button class="round subtle" id="back" data-label="prev"><i data-icon="prev"></i></button>
+        <span id="sequence"></span>
+        <button class="round subtle" id="forward" data-label="next"><i data-icon="next"></i></button>
+      </div>
+    </aside>
+  </dialog>
+  <div id="splash" role="status">
+    <div class="monogram">.bhb.</div>
+    <div class="loading"><span id="progress"></span></div>
+    <div id="message" data-t="preparing"></div>
+  </div>
+  <noscript>JavaScript est nécessaire pour visiter la salle en 3D.</noscript>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

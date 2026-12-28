@@ -1,6 +1,9 @@
 // The artist's titles, descriptions and technical catalogue terms are kept verbatim.
 export const copy = {
   fr: {
+    spiral:'La spirale',ground:'Accueil',ramp:'Rampe',climb:'Monter la rampe',continue:'Continuer à monter',summit:'Monter au sommet',
+    lift:'Ascenseur',board:'Prendre l’ascenseur',preparing:'Préparation du musée',returnRamp:'Reprendre la rampe',descend:'Redescendre',travel:'Trajet en cours',
+
     choose:'Choisir une salle', rooms:'Salles', garden:'Le jardin', sculpture:'La sculpture', music:'La gamme', jewel:'L’écrin',
     gardenRoom:'Salle 01', sculptureRoom:'Salle 02', musicRoom:'Salle 03', jewelRoom:'Salle 04',
     gardenCount:'11 œuvres', sculptureCount:'16 œuvres', musicCount:'15 œuvres', jewelCount:'8 œuvres', photo:'Photographie',
@@ -23,6 +26,9 @@ export const copy = {
     missing:'Les fichiers de la collection sont introuvables.', retry:'Réessayer', error:'Impossible de charger cette image.',
   },
   en: {
+    spiral:'The spiral',ground:'Entrance',ramp:'Ramp',climb:'Walk up the ramp',continue:'Continue up',summit:'Go to the top',
+    lift:'Lift',board:'Take the lift',preparing:'Preparing the museum',returnRamp:'Back to the ramp',descend:'Go back down',travel:'In transit',
+
     choose:'Choose a room', rooms:'Rooms', garden:'The garden', sculpture:'The sculpture', music:'The scale', jewel:'The jewel box',
     gardenRoom:'Room 01', sculptureRoom:'Room 02', musicRoom:'Room 03', jewelRoom:'Room 04',
     gardenCount:'11 works', sculptureCount:'16 works', musicCount:'15 works', jewelCount:'8 works', photo:'Photograph',

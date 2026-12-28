@@ -1,5 +1,4 @@
 import * as THREE from 'three'
-import { toSun } from './room'
 
 const vertexShader = /* glsl */ `
   varying vec3 skyRay;
@@ -11,7 +10,7 @@ const vertexShader = /* glsl */ `
   }
 `
 
-const fragmentShader = /* glsl */ `
+const fragmentShader = (toSun:number[]) => /* glsl */ `
   varying vec3 skyRay;
   uniform sampler2D clouds;
   uniform float time, cover, storm, snow, flash;
@@ -67,9 +66,10 @@ const fragmentShader = /* glsl */ `
   }
 `
 
-export function createSky(scene: THREE.Scene) {
+let cloudTexture: THREE.Texture | undefined
+export function createSky(scene: THREE.Scene, toSun:number[]) {
   // Original procedural bake. Keep the three data channels in linear space.
-  const clouds = new THREE.TextureLoader().load('/sky/clouds.webp')
+  const clouds = cloudTexture ??= new THREE.TextureLoader().load('/sky/clouds.webp')
   clouds.wrapS = clouds.wrapT = THREE.RepeatWrapping
   clouds.flipY = false
   const uniforms = {
@@ -81,7 +81,7 @@ export function createSky(scene: THREE.Scene) {
     flash: { value: 0 },
   }
   const material = new THREE.ShaderMaterial({
-    uniforms, vertexShader, fragmentShader,
+    uniforms, vertexShader, fragmentShader:fragmentShader(toSun),
     side: THREE.BackSide,
     toneMapped: false,
     depthWrite: false,
