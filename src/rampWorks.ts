@@ -39,7 +39,7 @@ function arrange(sizes:{w:number;h:number;depth:number;label:number}[]):Place[]{
 }
 
 // Past a few metres the lips and bevels are finer than a pixel: melt them into the face.
-const melt='smoothstep(4.5,12.,distance(cameraPosition,position))'
+const melt=(from:string,to:string)=>`smoothstep(${from},${to},distance(cameraPosition,position))`
 /** The oak of the frames, lit by each work's own lamp and by the daylight of the void. */
 function lit(oak:T.MeshStandardMaterial,day:T.IUniform<number>,lamp:T.IUniform<number>){
   oak.customProgramCacheKey=()=>'ramp-frame'
@@ -47,7 +47,7 @@ function lit(oak:T.MeshStandardMaterial,day:T.IUniform<number>,lamp:T.IUniform<n
     Object.assign(shader.uniforms,{day,lamp})
     shader.vertexShader='attribute vec3 source;\nvarying vec3 vSource;\n'+shader.vertexShader
       .replace('#include <beginnormal_vertex>',`#include <beginnormal_vertex>
-        objectNormal=normalize(mix(objectNormal,vec3(-normalize(position.xz),0.).xzy,${melt}));`)
+        objectNormal=normalize(mix(objectNormal,vec3(-normalize(position.xz),0.).xzy,${melt('4.5','12.')}));`)
       .replace('#include <project_vertex>','#include <project_vertex>\nvSource=(viewMatrix*vec4(source,1.)).xyz;')
     const begin=T.ShaderChunk.lights_fragment_begin
       .replace(/#if \( NUM_SUN_LIGHTS > 0 \|\|[^\n]*/,'#if 1')
@@ -68,7 +68,7 @@ function lit(oak:T.MeshStandardMaterial,day:T.IUniform<number>,lamp:T.IUniform<n
 }
 
 /** The contact shadow, laid on the curve of the wall and softer where the frame stands further off. */
-function contact(w:number,h:number,depth:number,x0:number,y0:number,flat:number){
+function contact(w:number,h:number,depth:number,x0:number,y0:number,flat:number,strength=1){
   const xs=[-w/2-depth*1.75,...Array.from({length:13},(_,i)=>w*(i/12-.5)),w/2+depth*1.75]
   const g=new T.PlaneGeometry(1,1,xs.length-1,3)
   const {position,uv}=g.attributes
@@ -76,7 +76,9 @@ function contact(w:number,h:number,depth:number,x0:number,y0:number,flat:number)
     const j=i%xs.length,row=Math.floor(i/xs.length),x=xs[j]
     const gap=Math.max(0,(w*w/4-x*x)/(2*outer)), r=(depth+gap)*1.75
     position.setXYZ(i,x0+x,y0+(row<2?h/2:-h/2)+[r,0,0,-r][row]-r*.055,hollow(flat,x0+x)+.0022)
-    uv.setXY(i,j===0?0:j===xs.length-1?1:1/3+(j-1)/36,1-row/3)
+    // A thin card starts further out in the falloff than a frame.
+    const rim=(n:number)=>n<=0?0:n>=1?1:T.MathUtils.lerp(.5+(n-.5)*1.32,n,strength)
+    uv.setXY(i,rim(j===0?0:j===xs.length-1?1:1/3+(j-1)/36),rim(1-row/3))
   }
   // Nothing behind the object itself.
   const at=g.index!
@@ -156,7 +158,7 @@ export async function rampWorks(renderer:T.WebGLRenderer,compact:boolean,withLif
     const paper=new T.MeshBasicMaterial({map:atlas,vertexColors:true,toneMapped:false})
     paper.onBeforeCompile=shader=>{
       shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',
-        `#include <color_vertex>\nvColor.rgb=mix(vColor.rgb,vec3(1.),${melt});`)
+        `#include <color_vertex>\nvColor.rgb=mix(vColor.rgb,vec3(1.),${melt('2.2','6.')});`)
     }
     const wood:T.BufferGeometry[]=[],prints:T.BufferGeometry[]=[],shades:T.BufferGeometry[]=[]
     await Promise.all(members.map(async ({work,j,i})=>{
@@ -186,7 +188,7 @@ export async function rampWorks(renderer:T.WebGLRenderer,compact:boolean,withLif
       place(card,card.width,card.height,j*tile,row[1],440,247)(label.geometry)
       for(const [mesh,edge] of [[print,0],[label,1]] as const){
         const {normal}=mesh.geometry.attributes
-        const c=Array.from({length:normal.count},(_,k)=>edge?.9+.1*normal.getY(k)-(normal.getZ(k)>.5?0:.22):1)
+        const c=Array.from({length:normal.count},(_,k)=>edge?.9+.1*normal.getY(k)-(normal.getZ(k)>.5?0:.1):1)
         mesh.geometry.setAttribute('color',new T.Float32BufferAttribute(c.flatMap(n=>[n,n*(edge?.99:1),n*(edge?.965:1)]),3))
       }
       for(const mesh of [mount,print,label]){
@@ -197,7 +199,7 @@ export async function rampWorks(renderer:T.WebGLRenderer,compact:boolean,withLif
       const timber=moulding.geometry.applyMatrix4(moulding.matrixWorld)
       timber.setAttribute('source',new T.Float32BufferAttribute(Array.from({length:timber.attributes.position.count},()=>source).flat(),3))
       wood.push(timber)
-      shades.push(...[contact(w,h,depth,0,0,w),contact(.154,.0866,.005,x,label.position.y,w)].map(s=>s.applyMatrix4(frame.matrixWorld)))
+      shades.push(...[contact(w,h,depth,0,0,w),contact(.154,.0866,.005,x,label.position.y,w,0)].map(s=>s.applyMatrix4(frame.matrixWorld)))
       const sharp=new T.Mesh(whole.applyMatrix4(print.matrixWorld),
         new T.MeshBasicMaterial({map:white,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}))
       sharp.visible=false
