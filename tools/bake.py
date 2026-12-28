@@ -71,7 +71,8 @@ windows = [[-2.05,3.05,-3.2,2.2],
            [-4.4,4.4,-5.68,-4.73], [-4.4,4.4,4.73,5.68]]
 garden = [0.58,-0.54]
 # Each wall's array follows the walk clockwise, starting on the left.
-hang = [[2.04,-0.35,-2.84], [-3.54,-0.98,2.05], [-3.2,-0.41,2.38], [2.88,0,-2.8]]
+# Salle 2 : six « Tu, Mio », trois anges, puis deux murs de « Passagère ».
+hang = [[2.875,1.725,.575,-.575,-1.725,-2.875], [-2.1,0,2.1], [-1.6,0,1.6], [1.925,-.275,-2.2]]
 if music:
     X,Z,H,top = 5,5,3.75,4.65
     oculus = [0,0,1.65]

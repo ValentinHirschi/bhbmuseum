@@ -3,7 +3,7 @@ export const copy = {
   fr: {
     choose:'Choisir une salle', rooms:'Salles', garden:'Le jardin', sculpture:'La sculpture', music:'La gamme', jewel:'L’écrin',
     gardenRoom:'Salle 01', sculptureRoom:'Salle 02', musicRoom:'Salle 03', jewelRoom:'Salle 04',
-    gardenCount:'11 œuvres', sculptureCount:'13 œuvres', musicCount:'15 œuvres', jewelCount:'8 œuvres', photo:'Photographie',
+    gardenCount:'11 œuvres', sculptureCount:'16 œuvres', musicCount:'15 œuvres', jewelCount:'8 œuvres', photo:'Photographie',
     rotate:'Glisser pour faire pivoter', note:'Interprétation 3D réalisée à partir de quatre photographies de la sculpture originale.',
     work:'Œuvre', list:'Les œuvres', help:'Comment visiter', full:'Plein écran', exitFull:'Quitter le plein écran',
     start:'Commencer la visite', detail:'Voir en détail', drag:'Glisser pour regarder', move:'Cliquer pour avancer', play:'Cliquer sur le violoncelle pour jouer',
@@ -25,7 +25,7 @@ export const copy = {
   en: {
     choose:'Choose a room', rooms:'Rooms', garden:'The garden', sculpture:'The sculpture', music:'The scale', jewel:'The jewel box',
     gardenRoom:'Room 01', sculptureRoom:'Room 02', musicRoom:'Room 03', jewelRoom:'Room 04',
-    gardenCount:'11 works', sculptureCount:'13 works', musicCount:'15 works', jewelCount:'8 works', photo:'Photograph',
+    gardenCount:'11 works', sculptureCount:'16 works', musicCount:'15 works', jewelCount:'8 works', photo:'Photograph',
     rotate:'Drag to rotate', note:'3D interpretation based on four photographs of the original sculpture.',
     work:'Work', list:'Artworks', help:'How to explore', full:'Full screen', exitFull:'Exit full screen',
     start:'Start the tour', detail:'View details', drag:'Drag to look around', move:'Click to walk', play:'Click the cello to play',

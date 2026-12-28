@@ -212,9 +212,10 @@ await Promise.all([
     await page.goto(base + '?room=sculpture')
     await ready()
     await page.click('#catalogue')
-    assert.equal(await page.locator('#grid button').count(), 13)
+    assert.equal(await page.locator('#grid button').count(), 16)
     assert.equal(await text('#grid button:first-child strong'), 'Couple')
-    assert.equal(await text('#grid button:nth-child(6) strong'), 'Storm')
+    const prints = [200,201,202,203,204,205,355,357,360,'051','052','058',142,'056','057'].map(n=>'2026-'+n)
+    assert.deepEqual((await page.locator('#grid time').allTextContents()).slice(1), prints)
   }),
 
   visit('phone and tour', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' },

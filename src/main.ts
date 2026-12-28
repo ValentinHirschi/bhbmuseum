@@ -264,7 +264,7 @@ function updateCaption(){
   const work=works[current]
   $('number').textContent=t('work')+' '+number(current+1)+' / '+number(works.length)
   $('caption-title').textContent=work.title
-  $('caption-meta').textContent=roomName==='garden'?work.code:[work.note,work.year,work.medium].filter(Boolean).join('  ·  ')
+  $('caption-meta').textContent=[work.note,work.year,work.medium].filter(Boolean).join('  ·  ')||work.code
 }
 function openModal(d:HTMLDialogElement){
   if(active) closeModal()
@@ -356,7 +356,7 @@ function createIndex(){
     const date=document.createElement('time')
     count.textContent=number(i+1)
     title.textContent=work.title
-    date.textContent=roomName==='garden'?work.code:[work.note,work.year||work.kind].filter(Boolean).join('  ·  ')
+    date.textContent=[work.note,work.year||work.kind].filter(Boolean).join('  ·  ')||work.code
     label.append(count,title,date)
     card.append(image,label)
     card.onclick=()=>select(i)
