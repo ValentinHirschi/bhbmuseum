@@ -261,9 +261,16 @@ def encode():
         light = np.maximum(denoise(light,name),0)
         # What the denoiser spread over the pads must come from inside each chart.
         light = fill(light,known)
-        soft = soften(light,2.2)
-        strips = int((plan['rows']['wall'][0]+plan['rows']['wall'][1]+4)*light.shape[0]/H)
-        light[:strips] = fill(soft,known)[:strips]
+        # Lengths along the ramp are coarse, across it fine. Each chart keeps its own edges.
+        k = light.shape[0]/H
+        for chart_name, (first,count,_) in plan['rows'].items():
+            a, z = round((first-4)*k), round((first+count+4)*k)
+            chart, inside = light[a:z], known[a:z]
+            if chart_name == 'band':
+                light[a:z] = fill(soften(chart,2.2),inside)
+                z = a+round(48*k)
+            light[a:z] = fill(soften(light[a:z],2.2,1.5),known[a:z])
+        strips = round((plan['rows']['wall'][0]+plan['rows']['wall'][1]+4)*k)
         # The plaza and the small faces are square charts: soften them both ways.
         light[strips:] = fill(soften(light,1.4,1.4),known)[strips:]
         maps[name] = light if light.shape[0]==H else upscale(light,H,W)

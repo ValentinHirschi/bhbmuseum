@@ -43,9 +43,9 @@ export const daylightUniforms=()=>({sun:{value:1},daylight:{value:1},gloom:{valu
 export function lightWeather(uniforms:Record<'sun'|'daylight',IUniform<number>>&{gloom:IUniform<T.Vector3>},cover:number,storm:number){
   uniforms.sun.value=(1-cover)**1.3
   // The eye adapts to a storm, and slate clouds take the warmth away.
-  uniforms.gloom.value.set(1-.02*cover-.26*storm,1-.004*cover-.17*storm,1+.012*cover-.05*storm)
+  uniforms.gloom.value.set(1-.02*cover-.10*storm,1-.004*cover-.06*storm,1+.012*cover)
   // High clouds scatter some of the lost sun into the skylight.
-  return uniforms.daylight.value=1+.12*cover-.74*storm
+  return uniforms.daylight.value=1+.12*cover-.62*storm
 }
 
 /** Load the baked maps. Three's loading manager waits for them like for any texture. */
@@ -102,10 +102,11 @@ export const daylight=/*glsl*/`
   const vec2 ATLAS=vec2(${n(atlas.width)},${n(atlas.height)});
 
   // The balance of the photograph. In the bake, 1 is the brightness of the sky itself.
-  const float EXPOSURE=5.4;
-  const vec3 SUN=vec3(.66,.62,.56), SUN_BOUNCE=vec3(.65,.62,.575);
+  // MIDTONE sets how bright an average wall prints, CONTRAST how far shade falls from it.
+  const float CONTRAST=1.15, MIDTONE=.0255;
+  const vec3 SUN=vec3(.52,.49,.445), SUN_BOUNCE=vec3(.65,.62,.575);
   // The stone of the floors, next to the white of the walls.
-  const vec3 PALE=vec3(.80,.785,.755);
+  const vec3 PALE=vec3(.93,.895,.835);
 
   // The plan's ramp: level landings every half turn, eased slopes in between.
   float climb(float a){
@@ -128,16 +129,19 @@ export const daylight=/*glsl*/`
     float rise=${n(oculus.curb)}+max(0.,${n(oculus.radius)}-r)*${n(oculus.slope)}-site.y;
     q=site.xz+SLANT*rise;
     r=length(q);
-    float b=.012+.0056*rise;
+    float b=.01+.005*rise;
     // The aperture is a short tube, the sun has to clear both of its ends.
     float lit=1.-smoothstep(${n(oculus.radius)}-b,${n(oculus.radius)}+b,r);
     vec2 low=site.xz+SLANT*(${n(roof+.5)}-site.y);
     lit*=1.-smoothstep(${n(oculus.radius)}-b,${n(oculus.radius)}+b,length(low));
     if(lit<.002)return 0.;
-    float t=8.*atan(q.y,q.x), bar=abs(sin(t))*r*.125;
-    float shade=hides(bar,mix(.028,.052,step(0.,cos(t))),b)*step(1.6,r);
+    // Bars are deeper than wide: across the sun, their flanks widen the shadow.
+    vec2 way=q/max(r,.01), az=normalize(SLANT);
+    float t=8.*atan(q.y,q.x), bar=abs(sin(t))*r*.125, main=step(0.,cos(t));
+    float broad=abs(way.x*az.y-way.y*az.x), along=abs(dot(way,az));
+    float shade=hides(bar,mix(.024,.045,main)+mix(.022,.039,main)*broad,b)*step(1.6,r);
     float ring=min(abs(r-3.5),abs(r-5.53));
-    shade=max(shade,max(hides(ring,.034,b),hides(abs(r-1.6),.075,b)));
+    shade=max(shade,max(hides(ring,.03+.025*along,b),hides(abs(r-1.6),.07+.045*along,b)));
     lit*=1.-shade;
     float d=length(site.xz);
     float from=winding(site.xz,site.y);
@@ -174,7 +178,8 @@ export const daylight=/*glsl*/`
   // exposure follows the visitor a little, as an eye does, from the plaza up to the skylight.
   vec3 develop(vec3 light){
     float open=mix(1.1,.66,smoothstep(1.,22.,cameraPosition.y));
-    return 1.-exp(-EXPOSURE*pow(max(light,vec3(0.))*open,vec3(.6)));
+    vec3 x=pow(max(light,vec3(0.))*open,vec3(CONTRAST));
+    return x/(x+MIDTONE);
   }
   vec3 baked(vec2 uv){
     vec4 light=texture2D(lightMap,uv);
@@ -190,7 +195,7 @@ export const daylight=/*glsl*/`
     // Glazing bars are painted: their level travels in y.
     if(where.x<0.)return develop(vec3(where.y*daylight))*gloom;
     // Far away, the gap is finer than a pixel and must not break into dots.
-    light*=1.-.82*deep*(1.-smoothstep(.009,.03,pixel));
+    light*=1.-.82*deep*(1.-smoothstep(.02,.07,pixel));
     // The relief of the finish leans towards or away from where the light comes from.
     light*=max(.2,1.+dot(lean,m.normal-n));
     float facingSun=dot(m.normal,toSun);
@@ -233,7 +238,7 @@ export const daylight=/*glsl*/`
   }
   /** What a ray leaving a floor meets: soffit, wall, guard, a turn across the void, or the sky. */
   vec3 reflected(vec3 site,vec3 d,float rough){
-    float r=length(site.xz), a=winding(site.xz,site.y), wide=.02+rough*rough*1.6, t=0.;
+    float r=length(site.xz), a=winding(site.xz,site.y), wide=.01+rough*rough, t=0.;
     vec3 p=site;
     if(r>8.05){
       float roof=a+2.*PI<END?climb(a+2.*PI)-.43:ROOF;

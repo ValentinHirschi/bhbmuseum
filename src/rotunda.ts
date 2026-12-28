@@ -137,7 +137,7 @@ const fragmentShader=/*glsl*/`
     Matter m=matter(site,run,n);
     vec3 colour=m.albedo*(incoming(site,n,m,light)+spots(site,n,m))+mirrored(site,view,m);
     // Soft roll-off through the brightest part of a sun patch.
-    colour=min(colour,vec3(.89))+.115*(1.-exp(-max(vec3(0.),colour-.89)*8.695));
+    colour=min(colour,vec3(.93))+.07*(1.-exp(-max(vec3(0.),colour-.93)*14.3));
     // Break the last bit of the screen: these whites are large and smooth.
     colour+=(hash(gl_FragCoord.xy)+hash(gl_FragCoord.yx+71.3)-1.)*.0045;
     gl_FragColor=vec4(colour,1.);
@@ -221,12 +221,13 @@ export function masonry(withLift:boolean){
     return [plaza.x+plaza.size/2*(1+p.x/plazaReach),plaza.y+plaza.size/2*(1+p.z/plazaReach)]
   }
   for(let i=-180;i<180;i++){
-    const [a,b]=[i,i+1].map(j=>j*pi/180), radii=[0,3,6,7.8,...(i<0?[9.5,11.5,outer+recess]:[8.2])]
-    for(let j=1;j<radii.length;j++){
-      const [r,R]=[radii[j-1],radii[j]]
-      ground.face([polar(a,r),polar(a,R),polar(b,R),polar(b,r)],up,[flat(a,r),flat(a,R),flat(b,R),flat(b,r)],
-        [[a*r,r],[a*R,R],[b*R,R],[b*r,r]])
-    }
+    // It stops at the foot of the wall on one side, at the leaning plinth of the ramp on the other.
+    const [a,b]=[i,i+1].map(j=>j*pi/180)
+    const [A,B]=[a,b].map(t=>[0,3,6,7.75,...(i<0?[9.5,11.5,outer+recess]:[lean(-height(t))])])
+    for(let j=1;j<A.length;j++)
+      ground.face([polar(a,A[j-1]),polar(a,A[j]),polar(b,B[j]),polar(b,B[j-1])],up,
+        [flat(a,A[j-1]),flat(a,A[j]),flat(b,B[j]),flat(b,B[j-1])],
+        [[a*A[j-1],A[j-1]],[a*A[j],A[j]],[b*B[j],B[j]],[b*B[j-1],B[j-1]]])
   }
   // Bare openings. Two of them wait for a gallery and end on a recessed panel.
   for(let k=1;k<count;k++){
@@ -300,7 +301,7 @@ export function masonry(withLift:boolean){
     wall.sweep(a,b,()=>vault,(t,row)=>[canopy.x+4+t/turn*(canopy.width-8),canopy.y+row])
   }
   // Glazing bars: deep steel sections, bright on their flanks and dim underneath.
-  const lit=(n:T.Vector3,low:number):[number,number]=>[-1,n.y<-.5?.17:n.y>.5?1:low?.27:.62]
+  const lit=(n:T.Vector3,low:number):[number,number]=>[-1,n.y<-.5?.09:n.y>.5?.6:low?.12:.24]
   for(let i=0;i<16;i++){
     const t=i*turn/16, main=i%2===0, w=main?.045:.024, deepness=main?.26:.15
     const out=radial(t), side=tangent(t)
@@ -318,7 +319,7 @@ export function masonry(withLift:boolean){
     const total=edges.length*2*120, first=bars.texels.length/2-total
     for(let j=first;j<first+total;j++){
       const ny=bars.normals[j*3+1], low=(y-bars.positions[j*3+1])/d
-      bars.texels[j*2+1]=T.MathUtils.lerp(T.MathUtils.lerp(.62,.27,low),.17,Math.max(0,-ny))
+      bars.texels[j*2+1]=T.MathUtils.lerp(T.MathUtils.lerp(.24,.12,low),.09,Math.max(0,-ny))
     }
   }
   return {wall,floor,ground,reveals,ramp,bars,openings}
