@@ -56,7 +56,10 @@ def bake_all():
         return dict(material=m,tree=tree,out=out,bsdf=bsdf,lean=lean,glow=glow,target=target)
     plaster = material('Plaster',(.88,.872,.852))
     stone = material('Stone',(.66,.645,.615))
-    coats = (plaster,stone)
+    # The totem, half ink and half paper.
+    drawing = material('Drawing',(.26,.255,.243))
+    coats = (plaster,stone,drawing)
+    coat_of = dict(floor=1,ground=1,reveals=1,stand=1,drums=2)
 
     points, normals, texels, faces, owner = [], [], [], [], []
     base = 0
@@ -69,7 +72,7 @@ def bake_all():
         quads = quads[area>1e-9]
         points.append(xyz(p)); normals.append(xyz(m)); texels.append(t)
         faces.append(quads+base)
-        owner.append(np.full(len(quads),int(name in ('floor','ground','reveals'))))
+        owner.append(np.full(len(quads),coat_of.get(name,0)))
         base += n
     points, normals, texels, faces, owner = map(np.concatenate,(points,normals,texels,faces,owner))
     # Painted bars and the shadow gap only cast their shadow.

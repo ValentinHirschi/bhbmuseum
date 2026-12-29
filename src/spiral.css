@@ -1,16 +1,12 @@
-#lift-tools{position:fixed;left:var(--gutter);top:calc(max(env(safe-area-inset-top),clamp(24px,3.7vh,50px)) + 61px);display:flex;gap:8px}
-#lift-tools button{font-size:13px;padding:0 15px;min-height:38px;gap:9px}
+#hall-tools{position:fixed;left:var(--gutter);top:calc(max(env(safe-area-inset-top),clamp(24px,3.7vh,50px)) + 61px);display:flex;gap:8px}
+#hall-tools button{font-size:13px;padding:0 15px;min-height:38px;gap:9px}
 #variant .switch{display:flex;width:26px;height:15px;border-radius:20px;background:#ffffff50;padding:3px}
 #variant .switch::before{content:'';border-radius:50%;width:9px;height:9px;background:white}
 #variant[aria-checked=true] .switch{background:white;justify-content:flex-end}
 #variant[aria-checked=true] .switch::before{background:#565953}
-#stops{position:fixed;left:var(--gutter);top:50%;transform:translateY(-50%);border-radius:20px;padding:22px 25px;background:#312f2a96}
-#stops .eyebrow{margin-bottom:13px}
-#destinations button{display:flex;width:100%;gap:16px;justify-content:start;padding:13px 0;border-top:1px solid #ffffff50}
-#destinations small{font-variant-numeric:tabular-nums;opacity:.7}
 @media(max-width:760px){
- #lift-tools{top:calc(max(env(safe-area-inset-top),18px) + 50px);flex-direction:column;align-items:start}
- #lift-tools button{min-height:38px}
+ #hall-tools{top:calc(max(env(safe-area-inset-top),18px) + 50px);flex-direction:column;align-items:start}
+ #hall-tools button{min-height:38px}
 }
 
 /* The rotunda is white: a light veil and dark letters leave its light alone. */
@@ -20,19 +16,20 @@
 [data-pale] .vignette::before{opacity:1}
 [data-spiral] :is(#topbar,.footer,.glass,.action){transition:color .4s,background-color .4s,border-color .4s,transform .22s,box-shadow .22s}
 [data-pale] :is(#topbar,.footer){color:var(--ink)}
-[data-pale] :is(.brand,.room-name,.caption,.hints){text-shadow:0 0 16px #f7f5f0,0 0 4px #f7f5f099}
+[data-pale] :is(.brand,.room-name,.caption){text-shadow:0 0 16px #f7f5f0,0 0 4px #f7f5f099}
 /* The lines of the building blur behind the words. */
 [data-spiral] :is(.brand,.room-name,.caption){position:relative}
 [data-spiral] :is(.brand,.room-name,.caption)::before{content:'';position:absolute;inset:-40px -64px -44px;z-index:-1;pointer-events:none;opacity:0;transition:opacity .5s;
  background:#f7f5f042;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);-webkit-mask:radial-gradient(closest-side,#000 48%,#0000);mask:radial-gradient(closest-side,#000 48%,#0000)}
 [data-spiral] .brand::before{inset:-24px -44px}
+/* The dark drawings of the totem's foot stand right behind the hints. */
+[data-spiral] .hints{height:38px;bottom:6px;padding:0 18px;border-radius:30px;transition:opacity .3s,background-color .4s}
+[data-pale] .hints{background:#fbfaf7e0;text-shadow:none}
 [data-pale] :is(.brand,.room-name,.caption)::before{opacity:1}
 [data-pale] .artist{border-color:#27282055}
 [data-pale] .hints>span+span{border-color:#27282040}
 [data-pale] #caption-meta{color:var(--ink)}
 [data-pale] .glass{background:#fbfaf7b8;border-color:#27282021;color:var(--ink)}
-[data-pale] #stops{background:#fbfaf7d9}
-[data-pale] #destinations button{border-color:#27282026}
 [data-pale] #museum .action{background:var(--ink);color:var(--paper)}
 [data-pale] #variant .switch{background:#27282038}
 [data-pale] #variant[aria-checked=true] .switch{background:var(--ink)}
@@ -42,11 +39,6 @@
  [data-pale] #museum .action:hover{background:#3b3c33}
 }
 @media(max-height:560px) and (orientation:landscape){
- #lift-tools{top:62px}
- #stops{top:62px;max-height:calc(100dvh - 74px);transform:none;padding:12px 22px;overflow:auto}
- #stops .eyebrow{margin-bottom:6px}
- #destinations button{padding:8px 0}
- /* The list of floors takes the place of the switch and of the room's name. */
- #museum:has(#stops:not([hidden])) :is(#variant,.room-name){visibility:hidden}
+ #hall-tools{top:62px}
 }
 @media(prefers-reduced-motion:reduce){[data-spiral] :is(.vignette,.vignette::before,.brand::before,.room-name::before,.caption::before,#topbar,.footer,.glass,.action){transition:none}}

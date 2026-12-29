@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {end,inner,outer,pitch,roof} from './spiralPlan'
+import {end,inner,outer,pitch,roof,totem,turn} from './spiralPlan'
 import type {IUniform} from 'three'
 
 /*
@@ -9,7 +9,8 @@ import type {IUniform} from 'three'
  * the door reveals are packed below. The sun's own patches stay analytic, so that they keep
  * the crisp shadow of the glazing bars. Their bounce is baked apart from the light of the sky.
  */
-export const atlas={width:2048,height:656,data:'/rotunda/light.dat'}
+export const atlas={width:2048,height:656}
+const data=(withTotem:boolean)=>`/rotunda/light${withTotem?'-totem':''}.dat`
 /** First row, rows, and the angle at which the section changes shape. */
 export const rows={band:[4,128,Math.PI],floor:[140,72,1e3],wall:[220,128,end-2*Math.PI]} as const
 export type Chart=keyof typeof rows
@@ -19,6 +20,16 @@ export const column=(chart:Chart,a:number,mid=a)=>4+(a+Math.PI)/span*columns+(mi
 export const plaza={x:4,y:356,size:288}, plazaReach=outer+.05
 export const canopy={x:304,y:356,width:512,height:80}
 export const small={x:304,y:452}
+/** The totem: height along x and angle along y for its pole, the other way round for its foot. */
+export const pole={x:824,y:360,width:900,height:64}, foot={x:1732,y:360,width:306,height:12}
+export const stand={x:1732,y:378,width:306,height:16}, crown={x:1732,y:400,size:32}
+const share=(a:number)=>(a-totem.from)/turn
+export const poleTexel=(a:number,y:number):[number,number]=>[pole.x+pole.width*(y-totem.rise)/totem.height,pole.y+pole.height*share(a)]
+export const footTexel=(a:number,y:number):[number,number]=>[foot.x+foot.width*share(a),foot.y+foot.height*(1-y/totem.rise)]
+export const standTexel=(a:number,r:number):[number,number]=>
+  [stand.x+stand.width*share(a),stand.y+stand.height*Math.max(0,(r-totem.radius)/(totem.foot-totem.radius))]
+export const crownTexel=(x:number,z:number):[number,number]=>
+  [crown.x+crown.size*(.5+x/2.9),crown.y+crown.size*(.5+z/2.9)]
 
 // Rows of the band at its corners: wall, slab edge, floor level, cap, cap, foot of the guard.
 export const band={soffit:54,level:68,lip:92,back:104}
@@ -29,9 +40,6 @@ export const floorRow=(r:number)=>{
   const f=(r-inner)/(outer-inner)
   return rows.floor[1]*(.3*clamp(f/.18,0,1)+.4*clamp((f-.18)/.67,0,1)+.3*clamp((f-.85)/.15,0,1))
 }
-
-/** Half the angle that a bridge of the lift cuts out of the guard. */
-export const join=Math.asin(.95/inner)
 
 /** The skylight: clear radius, height of its glazing at a given radius. */
 export const oculus={radius:7.14,curb:roof+1.02,slope:.2,rings:[1.6,3.5,5.53]}
@@ -52,11 +60,11 @@ export function lightWeather(uniforms:Record<'sun'|'daylight',IUniform<number>>&
 }
 
 /** Load the baked maps. Three's loading manager waits for them like for any texture. */
-export function loadLight(uniforms:ReturnType<typeof daylightUniforms>){
-  const manager=T.DefaultLoadingManager, {width,height:tall}=atlas, count=width*tall
-  manager.itemStart(atlas.data)
+export function loadLight(uniforms:ReturnType<typeof daylightUniforms>,withTotem:boolean){
+  const file=data(withTotem), manager=T.DefaultLoadingManager, {width,height:tall}=atlas, count=width*tall
+  manager.itemStart(file)
   const decode=async()=>{
-    const response=await fetch(atlas.data)
+    const response=await fetch(file)
     if(!response.ok||!response.body)throw Error(response.statusText)
     // Safari only has the native decoder since 16.4.
     const bytes='DecompressionStream' in globalThis
@@ -94,7 +102,7 @@ export function loadLight(uniforms:ReturnType<typeof daylightUniforms>){
     uniforms.lightMap.value=map
     uniforms.leanMap.value=lean
   }
-  decode().catch(()=>manager.itemError(atlas.data)).finally(()=>manager.itemEnd(atlas.data))
+  decode().catch(()=>manager.itemError(file)).finally(()=>manager.itemEnd(file))
 }
 const half=T.DataUtils.toHalfFloat
 
@@ -106,6 +114,8 @@ export const daylight=/*glsl*/`
   const float PI=3.14159265, IN=${n(inner)}, OUT=${n(outer)}, ROOF=${n(roof)}, END=${n(end)};
   const vec2 SLANT=vec2(${slant.map(n).join()});
   const vec2 ATLAS=vec2(${n(atlas.width)},${n(atlas.height)});
+
+  const float POLE=${n(totem.radius)}, FOOT=${n(totem.foot)}, RISE=${n(totem.rise)}, CROWN=${n(totem.rise+totem.height)}, FROM=${n(totem.from)};
 
   // The balance of the photograph. In the bake, 1 is the brightness of the sky itself.
   // MIDTONE sets how bright an average wall prints, CONTRAST how far shade falls from it.
@@ -150,6 +160,17 @@ export const daylight=/*glsl*/`
     float ring=min(abs(r-3.5),abs(r-5.53));
     shade=max(shade,max(hides(ring,.03+.025*along,b),hides(abs(r-1.6),.07+.045*along,b)));
     lit*=1.-shade;
+    #if defined(TOTEM) && !defined(SELF)
+      // The totem and its foot, as two upright drums.
+      vec2 way2=normalize(SLANT);
+      float ahead=-dot(site.xz,way2), aside=abs(site.x*way2.y-site.z*way2.x);
+      for(int i=0;i<2;i++){
+        float R=i==0?POLE:FOOT, top=(i==0?CROWN:RISE)-site.y, half_=sqrt(max(0.,R*R-aside*aside));
+        if(ahead+half_<=0. || top<.03)continue;
+        float up=max(0.,ahead-half_)/length(SLANT), soft=.006+.0046*up;
+        lit*=1.-smoothstep(-soft,soft,R-aside)*smoothstep(-soft,soft,top-up);
+      }
+    #endif
     float d=length(site.xz);
     float from=winding(site.xz,site.y);
     // Leaving the ramp, the ray passes above its guard, then below the rounded edge of the next turn.
@@ -165,28 +186,10 @@ export const daylight=/*glsl*/`
       float y=site.y+up, soft=.006+.017*up;
       if(i==0){
         float guard=smoothstep(-soft,soft,a*7.8);
-        #ifdef SHAFT
-          // No guard where a bridge arrives.
-          float stop=clamp(floor(a/PI+.5),1.,4.);
-          guard*=smoothstep(-soft,soft,(abs(a-stop*PI)-${n(join)})*8.04);
-        #endif
         lit*=mix(1.,smoothstep(-soft,soft,y-climb(a)-1.06),guard);
       }
       else if(a+2.*PI<END)lit*=1.-smoothstep(-soft,soft,y-climb(a+2.*PI)+.2);
     }
-    #ifdef SHAFT
-      // The lift is glass: it only veils the sun. Its bridges are solid.
-      vec2 mid=site.xz+SLANT*max(0.,min(1.,-dot(site.xz,SLANT)/dot(SLANT,SLANT)/15.)*15.-site.y);
-      lit*=1.-.24*(1.-smoothstep(-.12,.12,max(abs(mid.x)-1.29,abs(mid.y)-1.17)));
-      for(int k=1;k<=4;k++){
-        float up=${n(pitch)}*float(k)-site.y;
-        if(up<.05)continue;
-        vec2 at=site.xz+SLANT*up;
-        at.x*=k==1||k==3?-1.:1.;
-        float soft=.01+.0056*up;
-        lit*=1.-smoothstep(-soft,soft,min(.98-abs(at.y),min(at.x-1.25,7.8-at.x)));
-      }
-    #endif
     return lit;
   }
   // From the light of the bake to the screen: the shoulder of a photographic print. The
@@ -229,18 +232,18 @@ export const daylight=/*glsl*/`
     light*=1.-.82*deep*(1.-smoothstep(.02,.07,pixel));
     // The relief of the finish leans towards or away from where the light comes from.
     light*=max(.2,1.+dot(lean,m.normal-n));
+    #ifdef SELF
+      light*=nook;
+    #endif
     float facingSun=dot(m.normal,toSun);
     if(sun>.001 && facingSun>0. && dot(n,toSun)>0.)
-      light+=SUN*facingSun*sunlight(site)*sun*(1.-deep);
-    #ifdef SHAFT
-      if(site.y<.01){
-        float near=length(max(vec2(0.),abs(site.xz)-vec2(1.3,1.18)));
-        light*=1.-.42*exp(-near*2.6);
-        // The first bridge overhead, wide and high enough to leave only a veil.
-        vec2 q=vec2(-site.x-4.5,site.z);
-        light*=1.-.13*exp(-dot(q*q,vec2(.06,.22)));
-      }
-    #endif
+    {
+      float shine=sunlight(site);
+      #ifdef SELF
+        shine*=eaves;
+      #endif
+      light+=SUN*facingSun*shine*sun*(1.-deep);
+    }
     #ifdef STONE
       light*=PALE;
     #endif
@@ -294,8 +297,28 @@ export const daylight=/*glsl*/`
     }
     return light;
   }
-  /** The ray crosses the void: skylight and bars, else a guard or the turn behind it. */
-  vec3 across(vec3 site,vec3 d,float wide){
+  #ifdef TOTEM
+  /** The totem in the way of a ray across the void: its light, and how much of the ray it stops. */
+  vec4 standing(vec3 site,vec3 d,float wide){
+    vec4 seen_=vec4(0.);
+    float A=max(length(d.xz),1e-3), ahead=-dot(site.xz,d.xz)/A, aside=abs(site.x*d.z-site.z*d.x)/A;
+    if(ahead<=0.)return seen_;
+    for(int i=0;i<2;i++){
+      float R=i==0?POLE:FOOT;
+      float t=max(0.,ahead-sqrt(max(0.,R*R-aside*aside)))/A, soft=.02+t*wide*.6;
+      vec3 p=site+d*t;
+      float cover=smoothstep(-soft,soft,R-aside)*smoothstep(-soft,soft,(i==0?CROWN:RISE)-p.y);
+      if(cover<.01)continue;
+      float part=fract((atan(-p.z,p.x)-FROM)/(2.*PI));
+      vec2 at=i==0 ? vec2(${n(pole.x)}+clamp((p.y-RISE)/${n(totem.height)},0.,1.)*${n(pole.width)},${n(pole.y)}+part*${n(pole.height)})
+        : vec2(${n(foot.x)}+part*${n(foot.width)},${n(foot.y)}+clamp(1.-p.y/RISE,0.,1.)*${n(foot.height)});
+      // Half ink, half paper: at this distance the drawing melts into one grey.
+      seen_=mix(seen_,vec4(seen(at/ATLAS,1.)*.24,1.),cover);
+    }
+    return seen_;
+  }
+  #endif
+  vec3 beyond(vec3 site,vec3 d,float wide){
     float go=max(0.,exits(site.xz,d.xz,7.67)), high=(${n(oculus.curb)}-site.y)/max(d.y,.001);
     vec2 q=site.xz+d.xz*high;
     float R=length(q), s=8.*atan(q.y,q.x), soft=.02+high*wide*.6;
@@ -325,6 +348,15 @@ export const daylight=/*glsl*/`
       light=mix(light,face,guard);
     }
     return mix(light,glass,disc);
+  }
+  /** The ray crosses the void: skylight and bars, else a guard or the turn behind it. */
+  vec3 across(vec3 site,vec3 d,float wide){
+    #ifdef TOTEM
+      vec4 near_=standing(site,d,wide);
+      return near_.a>.99?near_.rgb:mix(beyond(site,d,wide),near_.rgb,near_.a);
+    #else
+      return beyond(site,d,wide);
+    #endif
   }
   /** What a ray leaving a floor meets, on the ramp or on the plaza. */
   vec3 reflected(vec3 site,vec3 d,float rough){

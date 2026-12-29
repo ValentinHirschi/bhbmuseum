@@ -12,6 +12,8 @@ export const entries: {name:RoomName; door:Opening}[] = [
 export const inner=7.8, outer=12.3, sill=outer+.68, pitch=3, eye=1.59
 export const end=(entries.length+3)*Math.PI, roof=pitch*(entries.length+4)+.5
 export const turn=Math.PI*2
+/** The totem in the middle of the void, on its round foot. 'from' is the angle where its first length starts. */
+export const totem={height:18,radius:1.07,foot:2.1,rise:.9,from:-2.29}
 export const radial=(a:number)=>new V(Math.cos(a),0,-Math.sin(a))
 export const tangent=(a:number)=>radial(a+Math.PI/2)
 export const polar=(a:number,r:number,y=0)=>radial(a).multiplyScalar(r).setY(y)

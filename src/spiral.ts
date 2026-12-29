@@ -6,10 +6,11 @@ import {angle, bays, end, height, inner, outer, pitch, radius, sill, turn, type 
 import {circulation} from './spiralWalk'
 import type {RoomName} from './room'
 import {rampWorks} from './rampWorks'
+import {totemWork} from './totem'
 
 const V=T.Vector3, pi=Math.PI
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
-export type LocationState={room?:RoomName; level:number; inside:boolean; ride:boolean; busy:boolean; ground:boolean; top:boolean; descend:boolean}
+export type LocationState={room?:RoomName; level:number; inside:boolean; ground:boolean; top:boolean; descend:boolean}
 type Hooks=TourHooks & {location:(state:LocationState,works:Work[])=>void}
 const frame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()))
 
@@ -49,7 +50,7 @@ function opening(b:Bay){
   return {box,mask,mesh,wipe}
 }
 
-export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:Weather,withLift:boolean){
+export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:Weather,withTotem:boolean){
   const renderer=new T.WebGLRenderer({canvas,antialias:true,stencil:true,powerPreference:'high-performance'})
   renderer.shadowMap.enabled=true
   renderer.shadowMap.type=T.PCFShadowMap
@@ -82,8 +83,8 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   })
   // Hold one item until dynamic imports have registered all dependent assets.
   manager.itemStart('rotunda')
-  const building=rotunda(withLift)
-  const [ramp,...rooms]=await Promise.all([rampWorks(renderer,compact,withLift),...bays.map(async b=>{
+  const building=rotunda(withTotem)
+  const [ramp,...rooms]=await Promise.all([rampWorks(renderer,compact),...bays.map(async b=>{
     const data=await fetch('/collection/'+(b.name==='sculpture'?'works':b.name)+'.json')
     if(!data.ok)throw Error(data.statusText)
     const works:Work[]=await data.json()
@@ -114,10 +115,12 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     hooks.progress(.79+.2*(i+1)/rooms.length)
     await frame()
   }
+  building.totem?.prime(renderer)
   ramp.prime(building.scene,camera)
   const maskRooms=rooms.map(r=>portal(r.scene)),maskHall=portal(building.scene)
   renderer.autoClear=false
-  // The ramp is a collection beside the rooms. Its visit goes on past their openings.
+  // The ramp is a collection beside the rooms. Its visit goes on past their openings, up to the totem.
+  const hallWorks=building.totem?[...ramp.works,totemWork]:ramp.works, totemIndex=ramp.works.length
   let current:typeof rooms[number]|undefined, last='', visiting=false
   function manual(){
     selected=-1
@@ -130,13 +133,12 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   walk.shortcut()
   function locate(){
     const b=walk.inside()??(visiting?undefined:walk.atDoor())
-    const state:LocationState={room:b?.name,level:walk.landing(),inside:!!walk.inside(),ride:walk.riding,busy:walk.locked,
-      ground:walk.a<0,top:walk.a>=bays[bays.length-1].a-.18,descend:walk.a>=end-.2}
+    const state:LocationState={room:b?.name,level:walk.landing(),inside:!!walk.inside(),ground:walk.a<0,top:walk.a>=bays[bays.length-1].a-.18,descend:walk.a>=end-.2}
     const id=JSON.stringify(state)
     if(id===last)return
     last=id
     current=b?rooms[b.level-1]:undefined
-    hooks.location(state,(current??ramp).works)
+    hooks.location(state,current?.works??hallWorks)
   }
   const frustum=new T.Frustum(),matrix=new T.Matrix4()
   const localRay=new T.Raycaster(),ray=new T.Raycaster(),coords=new T.Vector2()
@@ -235,12 +237,11 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     view.updateMatrixWorld()
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(view.projectionMatrix,view.matrixWorldInverse))
     visible.clear()
-    building.lift?.reflect(renderer,weather,view.position,()=>{dirty=true})
     renderer.info.reset()
     renderer.clear(true,true,true)
     const inside=walk.inside()
     ramp.cull(view.position,frustum,inside)
-    ramp.approach(view.position,()=>{dirty=true},visiting?selected:-1)
+    ramp.approach(view.position,()=>{dirty=true},visiting&&selected<totemIndex?selected:-1)
     if(inside)drawRoom(rooms[inside.level-1])
     else drawHall()
     for(const r of rooms){
@@ -264,7 +265,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     const rect=canvas.getBoundingClientRect()
     coords.set(2*(x-rect.left)/rect.width-1,1-2*(y-rect.top)/rect.height)
     ray.setFromCamera(coords,view)
-    const hall=ray.intersectObjects([building.base,building.climb,building.cuts,building.ledge,building.shell,...(building.lift?.platforms??[])],false)[0]
+    const hall=ray.intersectObjects([building.base,building.climb,building.cuts,building.ledge,building.shell,...(building.totem?.body??[])],false)[0]
     for(const r of visible){
       const b=r.b
       if(walk.inside() && walk.inside()!==b)continue
@@ -291,10 +292,9 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     }
     const b=walk.inside()
     if(b && !ray.intersectObject(rooms[b.level-1].mesh,false).length)return {}
-    return {hall}
+    return building.totem?.body.some(m=>m===hall?.object)?{work:totemIndex}:{hall}
   }
   function tap(x:number,y:number){
-    if(walk.locked||walk.riding)return
     const {r,index,strings,point,hall,work,card}=hit(x,y)
     if(work!==undefined){
       if(visiting && work===selected)hooks.inspect()
@@ -327,7 +327,6 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     }else if(hall){
       const {object,point:q}=hall
       if(object===building.base)walk.groundTo(q)
-      else if(object.userData.level && object.userData.level===walk.landing())walk.board(walk.landing())
       else if(object===building.climb || object===building.ledge || object===building.cuts){
         let a=angle(q)
         a+=turn*Math.round((q.y-height(a<0?a+turn:a))/(2*pitch))+(a<0?turn:0)
@@ -347,6 +346,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     dirty=true
     visiting=!current&&i>=0
     if(i<0){walk.shortcut();return 0}
+    if(!current && i===totemIndex)return walk.admire(snap||reduced.matches)
     if(!current){
       const {a,r,y}=ramp.pose(i,camera)
       return walk.visit(a,r,y,snap||reduced.matches)
@@ -372,7 +372,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     if(selected>=0)go(selected,true)
   })
   canvas.addEventListener('webglcontextrestored',()=>{
-    building.lift?.invalidate()
+    building.totem?.prime(renderer)
     for(const room of rooms){
       renderer.shadowMap.needsUpdate=true
       renderer.render(room.scene,room.local)
@@ -417,7 +417,5 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
     climb(){walk.climb();dirty=true},
     unselect(){walk.stop();dirty=true},
     leave(){walk.leave();dirty=true},
-    board(){walk.board(walk.landing());dirty=true},
-    ride(k:number){walk.ride(k);dirty=true},
   }
 }

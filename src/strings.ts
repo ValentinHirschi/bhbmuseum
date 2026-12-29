@@ -2,7 +2,7 @@
 export const copy = {
   fr: {
     spiral:'La spirale',ground:'Accueil',ramp:'Rampe',climb:'Monter la rampe',continue:'Continuer à monter',summit:'Monter au sommet',
-    lift:'Ascenseur',board:'Prendre l’ascenseur',preparing:'Préparation du musée',returnRamp:'Reprendre la rampe',descend:'Redescendre',travel:'Trajet en cours',
+    totem:'Totem',preparing:'Préparation du musée',returnRamp:'Reprendre la rampe',descend:'Redescendre',
 
     choose:'Choisir une salle', rooms:'Salles', garden:'Le jardin', sculpture:'La sculpture', music:'La gamme', jewel:'L’écrin',
     gardenRoom:'Salle 01', sculptureRoom:'Salle 02', musicRoom:'Salle 03', jewelRoom:'Salle 04',
@@ -27,7 +27,7 @@ export const copy = {
   },
   en: {
     spiral:'The spiral',ground:'Entrance',ramp:'Ramp',climb:'Walk up the ramp',continue:'Continue up',summit:'Go to the top',
-    lift:'Lift',board:'Take the lift',preparing:'Preparing the museum',returnRamp:'Back to the ramp',descend:'Go back down',travel:'In transit',
+    totem:'Totem',preparing:'Preparing the museum',returnRamp:'Back to the ramp',descend:'Go back down',
 
     choose:'Choose a room', rooms:'Rooms', garden:'The garden', sculpture:'The sculpture', music:'The scale', jewel:'The jewel box',
     gardenRoom:'Room 01', sculptureRoom:'Room 02', musicRoom:'Room 03', jewelRoom:'Room 04',

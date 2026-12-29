@@ -1,108 +1,15 @@
 import * as T from 'three'
 import {createSky} from './sky'
-import {bays,end,height,inner,outer,pitch,polar,radial,roof,sill,tangent,turn} from './spiralPlan'
+import {bays,end,height,inner,outer,pitch,polar,radial,roof,sill,tangent,totem,turn} from './spiralPlan'
 import type {Weather} from './weather'
-import {elevator} from './elevator'
+import {createTotem} from './totem'
+import {Strips,deep,profile,type Corner,type Edge} from './strips'
 import {matter,matterUniforms} from './spiralMatter'
-import {atlas,band,canopy,column,daylight,daylightUniforms,floorRow,glazing,join,lightWeather,loadLight,oculus,
-  plaza,plazaReach,rows,slant,small,wallRow,type Chart} from './spiralLight'
+import {atlas,band,canopy,column,daylight,daylightUniforms,crownTexel,floorRow,footTexel,glazing,lightWeather,loadLight,oculus,
+  plaza,plazaReach,poleTexel,rows,slant,small,standTexel,wallRow,type Chart} from './spiralLight'
 import {spots,spotUniforms} from './spiralSpots'
 
 const V=T.Vector3, pi=Math.PI, up=new V(0,1,0)
-/** A corner of a section: radius, height, its row in the atlas, and the radius that rounds it. */
-type Corner=[r:number,y:number,row:number,round?:number]
-/** A point of the finished section with its normal, in the plane of the section. */
-type Edge={r:number,y:number,row:number,nr:number,ny:number}
-
-/** Rounds the corners. Each pair of edges is one face, flat or part of a fillet. */
-function profile(corners:Corner[]){
-  const edges:Edge[]=[]
-  const ways=corners.slice(1).map(([r,y],i)=>{
-    const dr=r-corners[i][0], dy=y-corners[i][1], length=Math.hypot(dr,dy)||1
-    return {r:dr/length,y:dy/length,length}
-  })
-  // The air is on the left of the section, all the way round.
-  const at=(r:number,y:number,row:number,d:{r:number,y:number})=>({r,y,row,nr:-d.y,ny:d.r})
-  let from=at(corners[0][0],corners[0][1],corners[0][2],ways[0])
-  for(let i=1;i<corners.length;i++){
-    const [r,y,row,round=0]=corners[i], before=ways[i-1], after=ways[i]
-    const bend=after?Math.atan2(before.r*after.y-before.y*after.r,before.r*after.r+before.y*after.y):0
-    if(!round||!after){
-      edges.push(from,at(r,y,row,before))
-      if(after)from=at(r,y,row,after)
-      continue
-    }
-    const cut=Math.min(round*Math.tan(Math.abs(bend)/2),before.length*.49,after.length*.49)
-    const radius=cut/Math.tan(Math.abs(bend)/2)
-    const rowAt=(k:number,way:number)=>row+(corners[k][2]-row)*cut/way
-    const start=[r-before.r*cut,y-before.y*cut,rowAt(i-1,before.length)]
-    const stop=rowAt(i+1,after.length)
-    edges.push(from,from=at(start[0],start[1],start[2],before))
-    const steps=Math.max(2,Math.ceil(Math.abs(bend)/.2)), side=Math.sign(bend)
-    const cr=start[0]-before.y*radius*side, cy=start[1]+before.r*radius*side
-    for(let j=1;j<=steps;j++){
-      const t=bend*j/steps, d={r:before.r*Math.cos(t)-before.y*Math.sin(t),y:before.r*Math.sin(t)+before.y*Math.cos(t)}
-      const next=at(cr+d.y*radius*side,cy-d.r*radius*side,start[2]+(stop-start[2])*j/steps,d)
-      edges.push(from,next)
-      from=next
-    }
-  }
-  return edges
-}
-
-export class Strips {
-  positions:number[]=[]
-  normals:number[]=[]
-  uvs:number[]=[]
-  /** Where each vertex reads the baked light, in texels of the atlas. */
-  texels:number[]=[]
-  indices:number[]=[]
-  vertex(p:T.Vector3,n:T.Vector3,run:[number,number],texel:[number,number]){
-    this.positions.push(p.x,p.y,p.z)
-    this.normals.push(n.x,n.y,n.z)
-    this.uvs.push(...run)
-    this.texels.push(...texel)
-  }
-  /** Four corners in turn, seen from the side of the normal in any order. */
-  face(corners:T.Vector3[],n:T.Vector3,texels:[number,number][],runs?:[number,number][]){
-    const i=this.positions.length/3, [a,b,c,d]=corners
-    const w=a.distanceTo(b), h=a.distanceTo(d)
-    const run:[number,number][]=runs??[[0,0],[w,0],[w,h],[0,h]]
-    corners.forEach((p,k)=>this.vertex(p,n,run[k],texels[k]))
-    const facing=new V().crossVectors(b.clone().sub(a),c.clone().sub(a)).dot(n)>0
-    this.indices.push(...(facing?[i,i+1,i+2,i,i+2,i+3]:[i,i+2,i+1,i,i+3,i+2]))
-  }
-  /** Sweep a section between two angles. 'slope' tilts the normals with the rise of the ramp. */
-  sweep(a:number,b:number,section:(t:number)=>Edge[],texel:(t:number,row:number)=>[number,number],slope:(t:number)=>number=()=>0){
-    const sides=[a,b].map(t=>({t,edges:section(t),tilt:slope(t)}))
-    let v=0
-    for(let j=0;j<sides[0].edges.length;j+=2){
-      const i=this.positions.length/3
-      const {edges}=sides[0], length=Math.hypot(edges[j+1].r-edges[j].r,edges[j+1].y-edges[j].y)
-      for(const {t,edges,tilt} of sides)for(const k of [0,1]){
-        const e=edges[j+k], n=radial(t).multiplyScalar(e.nr).setY(e.ny)
-        n.addScaledVector(tangent(t),-e.ny*tilt/Math.max(e.r,1)).normalize()
-        this.vertex(polar(t,e.r,e.y),n,[t*e.r,v+k*length],texel(t,e.row))
-      }
-      this.indices.push(i,i+3,i+2,i,i+1,i+3)
-      v+=length
-    }
-  }
-  mesh(material:T.Material){
-    const g=new T.BufferGeometry()
-    g.setAttribute('position',new T.Float32BufferAttribute(this.positions,3))
-    g.setAttribute('normal',new T.Float32BufferAttribute(this.normals,3))
-    g.setAttribute('uv',new T.Float32BufferAttribute(this.uvs,2))
-    // Painted parts are negative, recesses keep the light of their neighbour above 1.
-    g.setAttribute('where',new T.Float32BufferAttribute(this.texels.map((v,i)=>i%2?
-      this.texels[i-1]<0?v:v/atlas.height : v<0?-1:v>=deep?2+(v-deep)/atlas.width:v/atlas.width),2))
-    g.setIndex(this.indices)
-    return new T.Mesh(g,material)
-  }
-}
-/** Added to a texel's column: a fine recess, much darker than the surface next to it. */
-const deep=10000
-
 const vertexShader=/*glsl*/`
   attribute vec2 where;
   varying vec2 light;
@@ -148,8 +55,21 @@ const recess=.018, gapHeight=.022
 // The guard and the edge of the slab are one face that leans into the void as it rises.
 const lean=(y:number)=>inner-y*.13/1.07
 
+/** The foot of the totem. For the bake, a plain drum also stands for its pole. */
+function pedestal(){
+  const {radius,foot,rise,height,from}=totem, stand=new Strips(), drums=new Strips(), n=96
+  for(let i=0;i<n;i++){
+    const [a,b]=[i,i+1].map(j=>from+j*turn/n)
+    stand.sweep(a,b,()=>profile([[.7,rise,.7],[foot,rise,foot,.01],[foot,rise-.012,foot]]),standTexel)
+    drums.sweep(a,b,()=>profile([[foot,rise,rise],[foot,0,0]]),footTexel)
+    drums.sweep(a,b,()=>profile([[radius,rise+height,rise+height],[radius,rise,rise]]),poleTexel)
+    drums.sweep(a,b,()=>profile([[0,rise+height,0],[radius,rise+height,radius]]),(t,r)=>crownTexel(r*Math.cos(t),-r*Math.sin(t)))
+  }
+  return {stand,drums}
+}
+
 /** All the masonry of the rotunda. tools/bake_rotunda.mjs reads the same strips. */
-export function masonry(withLift:boolean){
+export function masonry(withTotem:boolean){
   const wall=new Strips(), floor=new Strips(), ground=new Strips(), reveals=new Strips()
   const ramp=new Strips(), bars=new Strips()
   const openings:{level:number,corners:number[][]}[]=[], charts:number[][]=[]
@@ -177,7 +97,6 @@ export function masonry(withLift:boolean){
   for(let k=1;k<=count;k++){
     for(const sign of [-1,1]){
       if(k<count)angles.add(k*pi+sign*half(k))
-      if(withLift && k<=bays.length)angles.add(k*pi+sign*join)
     }
   }
   const slope=(t:number)=>(height(t+.001)-height(t-.001))/.002
@@ -186,7 +105,6 @@ export function masonry(withLift:boolean){
     const a=stations[i-1],b=stations[i],mid=(a+b)/2
     if(b-a<1e-9)continue
     const k=Math.round(mid/pi), bay=bays[k-1]
-    const crossing=withLift && !!bay && Math.abs(mid-k*pi)<join
     const gap=k>0 && k<count && Math.abs(mid-k*pi)<half(k)
     // The shadow gap borrows the light of the floor next to it: the floor that runs under
     // the wall, the back of the recess and the underside of the plaster.
@@ -196,10 +114,7 @@ export function masonry(withLift:boolean){
     }
     const texel=(chart:Chart)=>(t:number,row:number):[number,number]=>[column(chart,t,mid),rows[chart][0]+row]
     if(mid>=0){
-      // Where a bridge arrives there is no guard to darken the edge of the floor.
-      const near=crossing?floorRow(8.7):0
-      floor.sweep(a,b,t=>profile([inner+(crossing?0:.32),8.6,11.4,11.85,outer]
-        .map(r=>[r,height(t),Math.max(near,floorRow(r))])),texel('floor'),slope)
+      floor.sweep(a,b,t=>profile([inner+.32,8.6,11.4,11.85,outer].map(r=>[r,height(t),floorRow(r)])),texel('floor'),slope)
       // The first half turn sits on a solid plinth. Higher turns cantilever into the void.
       wall.sweep(a,b,t=>{
         const h=height(t)
@@ -208,7 +123,7 @@ export function masonry(withLift:boolean){
             [lean(-.4),h-.40,band.soffit+3,.24],[inner,h,band.level]])
       },texel('band'),slope)
       // Its cap is cast with a hand's softness: no edge is sharper than a few centimetres.
-      if(!crossing)ramp.sweep(a,b,t=>{
+      ramp.sweep(a,b,t=>{
         const h=height(t)
         return profile([[inner,h,band.level],[inner-.13,h+1.07,band.lip,.052],[inner+.24,h+1.07,band.back,.06],
           [inner+.33,h,rows.band[1]]])
@@ -269,7 +184,7 @@ export function masonry(withLift:boolean){
     if(!bay)wall.face(panel,out.clone().negate(),chart(32,40))
     else openings.push({level:k,corners:panel.map(q=>q.toArray())})
   }
-  // End faces of the plinth, guard and the cuts for the bridges.
+  // End faces of the plinth and of the guard.
   function cap(t:number,side:number,rim:[r:number,y:number][]){
     const [c,,C]=chart(64,40), low=rim[0][1], high=rim[rim.length-1][1]
     const at=(r:number,y:number):[number,number]=>[c[0]+64*(r-7.6)/(outer-7.6),c[1]+(C[1]-c[1])*(y-low)/(high-low)]
@@ -280,22 +195,13 @@ export function masonry(withLift:boolean){
     }
   }
   cap(pi,1,[[lean(-pitch),0],[lean(-.18),pitch-.18]])
-  const post=(t:number,side:number)=>{
-    // Only the first one is in the bake. The cuts for the bridges borrow the light of the guard.
-    const h=height(t), own=t===0?chart(8,24)[0]:undefined
-    const cell=(x:number,y:number):[number,number]=>own?[own[0]+x*8,own[1]+y*24]
-      :[column('band',t-side*.03),rows.band[0]+T.MathUtils.lerp(band.level,band.lip-1,y)]
-    const n=tangent(t).multiplyScalar(side)
-    // Follow the rounded cap, so that no corner sticks out of it.
-    const edges=profile([[inner,h,0],[inner-.13,h+1.07,0,.052],[inner+.24,h+1.07,0,.06],[inner+.33,h,0]])
-    const q=(e:Edge)=>polar(t,e.r,e.y), c=(e:Edge)=>cell((e.r-inner+.13)/.46,(e.y-h)/1.07)
-    const middle={r:inner+.08,y:h+.5,row:0,nr:0,ny:0}
-    for(let j=0;j<edges.length;j+=2)wall.face([q(middle),q(edges[j]),q(edges[j+1]),q(edges[j+1])],n,
-      [c(middle),c(edges[j]),c(edges[j+1]),c(edges[j+1])])
-    const foot=[edges[0],edges[edges.length-1]]
-    wall.face([q(middle),q(foot[0]),q(foot[1]),q(foot[1])],n,[c(middle),c(foot[0]),c(foot[1]),c(foot[1])])
-  }
-  post(0,-1)
+  // The start of the guard follows its rounded cap, so that no corner sticks out of it.
+  const own=chart(8,24)[0], front=tangent(0).multiplyScalar(-1)
+  const edges=profile([[inner,0,0],[inner-.13,1.07,0,.052],[inner+.24,1.07,0,.06],[inner+.33,0,0]])
+  const middle={r:inner+.08,y:.5,row:0,nr:0,ny:0}
+  const q=(e:Edge)=>polar(0,e.r,e.y), c=(e:Edge):[number,number]=>[own[0]+(e.r-inner+.13)/.46*8,own[1]+e.y/1.07*24]
+  for(const [e,E] of [...Array.from({length:edges.length/2},(_,j)=>[edges[2*j],edges[2*j+1]]),[edges[0],edges[edges.length-1]]])
+    wall.face([q(middle),q(e),q(E),q(E)],front,[c(middle),c(e),c(E),c(E)])
   // The ramp dies into a full-height wall, thick enough to be lit on both sides.
   const last=height(end), back=end+.03
   const rim:[number,number][]=[[inner+.28,last-.43],[lean(-.2),last-.2],[inner-.13,last+1.07],[inner-.13,roof]]
@@ -312,7 +218,6 @@ export function masonry(withLift:boolean){
     up.clone().negate(),under)
   const soffit=Array.from({length:64},(_,i)=>T.MathUtils.lerp(inner+.28,outer,(i+.5)/64))
     .map(r=>band.soffit*(r>11?.32*(outer-r)/(outer-11):Math.min(.98,.32+.66*(11-r)/(11-inner-.4))))
-  if(withLift)for(const b of bays){post(b.a-join,1);post(b.a+join,-1)}
   // Ceiling, splayed reveal and the curb that carries the glass.
   const R=oculus.radius, tall=canopy.height
   const vault=profile([[outer,roof,0],[9.4,roof,tall*.3],[inner-.08,roof,tall*.56,.35],[R,roof+.52,tall*.74,.4],[R,oculus.curb,tall]])
@@ -342,14 +247,14 @@ export function masonry(withLift:boolean){
       bars.texels[j*2+1]=T.MathUtils.lerp(T.MathUtils.lerp(.24,.12,low),.09,Math.max(0,-ny))
     }
   }
-  return {wall,floor,ground,reveals,ramp,bars,openings,charts,sills,lintel:{chart:[...under[0],64,6],rows:soffit}}
+  return {wall,floor,ground,reveals,ramp,bars,...withTotem?pedestal():undefined,openings,charts,sills,lintel:{chart:[...under[0],64,6],rows:soffit}}
 }
 
-export function rotunda(withLift:boolean){
+export function rotunda(withTotem:boolean){
   const scene=new T.Scene()
   const sky=createSky(scene,[slant[0]*24,24,slant[1]*24])
   const uniforms={...matterUniforms(),...daylightUniforms(),...spotUniforms()}
-  loadLight(uniforms)
+  loadLight(uniforms,withTotem)
   // Some phones cannot reduce half-float maps: read them at full size there.
   scene.onBeforeRender=renderer=>{
     const map=uniforms.lightMap.value
@@ -360,10 +265,10 @@ export function rotunda(withLift:boolean){
     }
     scene.onBeforeRender=()=>{}
   }
-  const defines=withLift?{SHAFT:1}:{}
+  const defines=withTotem?{TOTEM:1}:{}
   const plaster=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,defines})
   const stone=new T.ShaderMaterial({vertexShader,fragmentShader,uniforms,defines:{STONE:1,...defines}})
-  const parts=masonry(withLift)
+  const parts=masonry(withTotem)
   // The panes: almost nothing, a cool film that thickens at grazing angles.
   const panes=new T.Mesh(new T.CylinderGeometry(1.6,oculus.radius,glazing(1.6)-oculus.curb,96,1,true)
     .translate(0,(glazing(1.6)+oculus.curb)/2,0),new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms,
@@ -390,7 +295,8 @@ export function rotunda(withLift:boolean){
   const climb=parts.floor.mesh(stone), base=parts.ground.mesh(stone), ledge=parts.ramp.mesh(plaster)
   const cuts=parts.reveals.mesh(stone),shell=parts.wall.mesh(plaster),bars=parts.bars.mesh(plaster)
   scene.add(base,climb,ledge,cuts,shell,bars,panes,lid)
-  const lift=withLift?elevator(scene):undefined
+  const pole=withTotem?createTotem(uniforms):undefined
+  if(pole)scene.add(pole.group,parts.stand!.mesh(stone))
   let time=0
   function update(dt:number,w:Weather){
     time+=dt
@@ -399,5 +305,5 @@ export function rotunda(withLift:boolean){
     sun.intensity=2*(1-cover)
     sky(time,cover,storm,snow,0)
   }
-  return {scene,update,base,climb,ledge,cuts,shell,lift}
+  return {scene,update,base,climb,ledge,cuts,shell,totem:pole}
 }

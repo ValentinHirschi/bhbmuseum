@@ -1,7 +1,7 @@
 /**
- * node tools/bake_rotunda.mjs [draft|doors|encode|geometry]
+ * node tools/bake_rotunda.mjs [draft|doors|encode|geometry] [totem]
  * Computes the daylight of the spiral in Cycles, from the masonry that src/rotunda.ts builds,
- * and writes public/rotunda/light.dat. About five minutes on an M1. 'draft' is quick and
+ * and writes public/rotunda/light.dat, or light-totem.dat with the totem. About five minutes on an M1. 'draft' is quick and
  * noisy, 'doors' only computes the small faces again, and 'encode' only repeats the last step,
  * from the maps kept in .local/rotunda.
  * 'geometry' stops before Blender, to check the masonry without waiting for the machine.
@@ -14,7 +14,8 @@ import {homedir} from 'node:os'
 import path from 'node:path'
 import {deflateSync} from 'node:zlib'
 
-const root=path.resolve(import.meta.dirname,'..'), work=root+'/.local/rotunda', mode=process.argv[2]??'final'
+const root=path.resolve(import.meta.dirname,'..'), withTotem=process.argv.includes('totem'), name=withTotem?'light-totem.dat':'light.dat'
+const work=root+'/.local/rotunda'+(withTotem?'-totem':''), mode=process.argv.slice(2).find(a=>a!=='totem')??'final'
 mkdirSync(work,{recursive:true})
 mkdirSync(root+'/public/rotunda',{recursive:true})
 // The plan reads the address of the page to choose a room.
@@ -24,7 +25,7 @@ try{
   const {masonry}=await vite.ssrLoadModule('/src/rotunda.ts')
   const {atlas,rows,canopy,plaza,slant,oculus,column}=await vite.ssrLoadModule('/src/spiralLight.ts')
   const {end,height,inner,outer,roof,turn}=await vite.ssrLoadModule('/src/spiralPlan.ts')
-  const {openings,charts,sills,lintel,...parts}=masonry(false)
+  const {openings,charts,sills,lintel,...parts}=masonry(withTotem)
   // Where the wall gets taller: its column in the atlas, its height on both sides, the texels
   // that the end of the last turn covers.
   const a=rows.wall[2], tall=[height(a+turn)-.43-height(a),roof-height(a)]
@@ -48,5 +49,5 @@ const {status}=spawnSync(blender,['-b','--factory-startup','--python-exit-code',
   {stdio:'inherit'})
 if(status)process.exit(status)
 const packed=deflateSync(readFileSync(work+'/light.raw'),{level:9})
-writeFileSync(root+'/public/rotunda/light.dat',packed)
-console.log('public/rotunda/light.dat',(packed.length/1e6).toFixed(2),'MB')
+writeFileSync(root+'/public/rotunda/'+name,packed)
+console.log('public/rotunda/'+name,(packed.length/1e6).toFixed(2),'MB')

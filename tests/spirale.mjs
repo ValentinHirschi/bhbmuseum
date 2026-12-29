@@ -10,8 +10,8 @@ try {
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text().slice(0,600))})
   page.on('response',r=>{if(r.status()>=400)errors.push(r.url())})
-  const load=async lift=>{
-    await page.goto(base+'/spirale.html?mesures&ascenseur='+lift)
+  const load=async totem=>{
+    await page.goto(base+'/spirale.html?mesures&totem='+totem)
     await page.waitForSelector('body[data-ready=true]',{timeout:20000})
   }
   const check=async condition=>page.waitForFunction(condition,null,{timeout:4000})
@@ -255,36 +255,77 @@ try {
   await page.click('#weather')
   await page.click('[data-weather=snow]')
   await page.click('#weather')
-  await load(1)
-  for(const k of [1,2,3,4,0]){
-    await page.click('#board')
-    await page.locator('#destinations button').nth(k).click()
-    await page.waitForFunction(k=>spirale.walk.car===k && !spirale.walk.riding &&
-      Math.abs(spirale.camera.position.y-1.59-3*k)<.001,k,{timeout:4000})
-  }
-  // Looking around during the ride counts at once and leaves nothing for the arrival.
+  // The option brings the totem into the void: one more work, on a foot one walks around.
+  await page.click('#variant')
+  await page.waitForFunction(()=>/totem=1/.test(location.search) && document.body.dataset.ready==='true',null,{timeout:20000})
+  assert.equal(await page.locator('#variant').getAttribute('aria-checked'),'true')
+  assert.equal(await page.locator('#grid button').count(),43)
+  await page.mouse.click(...await foot())
+  await check(()=>spirale.walk.a>0)
   await page.emulateMedia({reducedMotion:'no-preference'})
-  await page.evaluate(()=>{const {walk}=spirale;document.getElementById('board').click();for(let i=0;i<900&&walk.locked;i++)walk.update(1/60)})
-  await page.waitForSelector('#stops:not([hidden])')
-  await page.locator('#destinations button').nth(4).click()
-  await page.waitForTimeout(900)
-  const turned=await page.evaluate(()=>spirale.camera.rotation.y)
-  await page.mouse.move(500,450)
-  await page.mouse.down()
-  await page.mouse.move(900,450,{steps:6})
-  await page.mouse.up()
-  await page.waitForTimeout(120)
-  assert.ok(Math.abs(await page.evaluate(()=>spirale.camera.rotation.y)-turned)>.4)
-  const still=await page.evaluate(()=>{
-    const {walk,camera}=spirale
-    for(let i=0;i<1500&&walk.locked;i++)walk.update(1/60)
-    const yaw=camera.rotation.y
-    for(let i=0;i<60;i++)walk.update(1/60)
-    return [yaw,camera.rotation.y,Math.sin(yaw+Math.PI/2)]
+  const kept=await page.evaluate(()=>{
+    const {walk,camera}=spirale,p=camera.position,canvas=document.getElementById('gallery'),faults=[]
+    const key=type=>canvas.dispatchEvent(new KeyboardEvent(type,{key:'z',bubbles:true}))
+    const near=()=>Math.hypot(p.x,p.z)
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6
+      // Straight at the foot, then slightly off its middle: the visitor stops, or slides past.
+      for(const aside of [0,.35]){
+        walk.shortcut()
+        p.set(5*Math.cos(a),1.59,-5*Math.sin(a))
+        camera.rotation.set(0,a+Math.PI/2+aside,0,'YXZ')
+        walk.controls.sync()
+        key('keydown')
+        for(let k=0;k<200;k++){walk.update(1/60);if(near()<2.3)faults.push(['through',i,aside,near()])}
+        key('keyup')
+        for(let k=0;k<50;k++)walk.update(1/60)
+      }
+      // A click on the far side goes around.
+      walk.shortcut()
+      p.set(4.5*Math.cos(a),1.59,-4.5*Math.sin(a))
+      const to=p.clone().multiplyScalar(-1).setY(0)
+      walk.groundTo(to)
+      for(let k=0;k<1200&&walk.moving;k++){walk.update(1/60);if(near()<2.3)faults.push(['across',i,near()])}
+      if(Math.hypot(p.x-to.x,p.z-to.z)>.1)faults.push(['short',i,p.toArray()])
+    }
+    return faults.slice(0,6)
   })
-  assert.ok(Math.abs(still[0]-still[1])<.001 && Math.abs(still[2])<.001,String(still))
+  assert.deepEqual(kept,[])
   await page.emulateMedia({reducedMotion:'reduce'})
-  console.log('ok lift')
+  // A click on it from the plaza, from the ramp and from the catalogue: stand before it, then open its sheet.
+  const middle=()=>page.evaluate(()=>{
+    spirale.render()
+    const q=spirale.view.position.clone().set(0,Math.max(2.5,spirale.camera.position.y),0).project(spirale.view)
+    return [(q.x+1)*innerWidth/2,(1-q.y)*innerHeight/2]
+  })
+  const before=()=>check(()=>!document.getElementById('focus').hidden && document.getElementById('caption-title').textContent==='Totem' &&
+    /43 \/ 43/.test(document.getElementById('number').textContent))
+  for(const a of [-1,4.6,10.9,17.3]){
+    await page.click('#home')
+    if(a>0)await page.evaluate(a=>{spirale.walk.position(a,8.6,a+Math.PI/2,0);spirale.render()},a)
+    await page.mouse.click(...await middle())
+    await before()
+    assert.equal(await page.evaluate(a=>a<0?spirale.walk.a<0:Math.abs(spirale.walk.a-a)<.001,a),true)
+    await page.mouse.click(720,430)
+    await page.waitForSelector('#viewer[open]')
+    await page.waitForFunction(()=>document.getElementById('original').naturalWidth>1500)
+    await page.click('#viewer [data-close]')
+  }
+  assert.match(await page.locator('#sheet-data').textContent(),/10 m × 36 cm.*2026-442/s)
+  assert.match(await page.locator('#source').getAttribute('href'),/id=450$/)
+  await page.click('#prev')
+  await check(()=>Math.abs(spirale.walk.a-spirale.ramp.places[41].a)<.001)
+  await page.click('#next')
+  await before()
+  await page.click('#catalogue')
+  await page.click('#grid button:last-child')
+  await before()
+  // From inside a room, the way out leads back to the ramp.
+  await page.click('#rooms')
+  await page.click('#music-link')
+  await page.click('#return-ramp')
+  await check(()=>!spirale.walk.inside())
+  console.log('ok totem')
   await page.setViewportSize({width:390,height:844})
   await page.tap('#home')
   await page.touchscreen.tap(...await foot())

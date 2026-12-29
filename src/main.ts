@@ -13,7 +13,7 @@ import { names, roomName as initialRoom, type RoomName } from './room'
 import type { LocationState, startSpiral } from './spiral'
 
 const spiral=document.body.hasAttribute('data-spiral')
-const withLift=new URLSearchParams(location.search).get('ascenseur')==='1'
+const withTotem=new URLSearchParams(location.search).get('totem')!=='0'
 let museum:Awaited<ReturnType<typeof startSpiral>>|undefined
 let roomName:RoomName|undefined=spiral?undefined:initialRoom
 
@@ -328,7 +328,7 @@ function showDetails(){
   $('sequence').textContent=number(current+1)+' / '+number(works.length)
   const data=$('sheet-data')
   data.replaceChildren()
-  for(const [label,value] of [[t('technique'),work.medium],[t('support'),work.support],[t('size'),work.dimensions],[t('number'),work===couple?'':work.code]]){
+  for(const [label,value] of [[t('technique'),work.medium],[t('support'),work.support],[t('size'),work.dimensions],[t('number'),work.id?work.code:'']]){
     if(!value) continue
     const dt=document.createElement('dt'),dd=document.createElement('dd')
     dt.textContent=label
@@ -340,6 +340,7 @@ function showDetails(){
     }
     data.append(dt,dd)
   }
+  $('source').hidden=work!==couple&&!work.id
   $<HTMLAnchorElement>('source').href=work===couple?'https://www.coralie-hirschi.com/blast-from-the-past/sculptures/':'https://www.coralie-hirschi.com/catalogue/oeuvre.php?id='+work.id
   $('image-area').removeAttribute('data-error')
   $('viewer').querySelector('aside')!.scrollTop=0
@@ -452,49 +453,34 @@ function signage(state?:LocationState){
   for(const only of document.querySelectorAll<HTMLElement>('[data-only]'))only.hidden=only.dataset.only!==roomName
   document.querySelector<HTMLElement>('[data-weather=storm]')!.hidden=!spiral&&roomName==='music'
   if(!state)return
-  $('catalogue').hidden=!roomName&&(state.ride||state.busy)
-  $('return-ramp').hidden=!roomName||state.busy
-  $('board').hidden=!withLift||state.level<0||state.ride||state.busy
-  $('stops').hidden=!state.ride||state.busy
-  $('start').hidden=state.busy||state.ride
+  $('return-ramp').hidden=!roomName
   $('start').querySelector('span')!.dataset.t=roomName?'start':state.ground?'climb':state.descend?'descend':state.top?'summit':'continue'
-  if(state.ride||state.busy)document.querySelector<HTMLElement>('h1')!.dataset.t=state.busy?'travel':'lift'
 }
 signage()
 if(spiral){
-  $('variant').setAttribute('aria-checked',String(withLift))
+  $('variant').setAttribute('aria-checked',String(withTotem))
   $('variant').onclick=()=>{
     const url=new URL(location.href)
-    url.searchParams.set('ascenseur',withLift?'0':'1')
+    url.searchParams.delete('ascenseur')
+    url.searchParams.set('totem',withTotem?'0':'1')
     url.searchParams.set('lang',language)
     location.assign(url)
   }
   $('return-ramp').onclick=()=>{museum?.leave();canvas.focus()}
-  $('board').onclick=()=>{museum?.board();canvas.focus()}
 }
-function prepareStops(order:RoomName[]){
-  const destinations=$('destinations')
-  for(const [k,name] of (['ground',...order] as const).entries()){
-    if(k){
-      const chooser=document.querySelector('.layouts')!
-      let link=$<HTMLAnchorElement>(name+'-link')
-      if(!link){
-        link=chooser.firstElementChild!.cloneNode(true) as HTMLAnchorElement
-        link.id=name+'-link'
-        link.querySelector('img')!.dataset.room=name
-        link.querySelector('span')!.dataset.t=name+'Room'
-        link.querySelector('strong')!.dataset.t=name
-      }
-      chooser.append(link)
+/** One link per gallery in the chooser, in the order of the climb. */
+function prepareRooms(order:RoomName[]){
+  const chooser=document.querySelector('.layouts')!
+  for(const name of order){
+    let link=$<HTMLAnchorElement>(name+'-link')
+    if(!link){
+      link=chooser.firstElementChild!.cloneNode(true) as HTMLAnchorElement
+      link.id=name+'-link'
+      link.querySelector('img')!.dataset.room=name
+      link.querySelector('span')!.dataset.t=name+'Room'
+      link.querySelector('strong')!.dataset.t=name
     }
-    const stop=document.createElement('button')
-    const n=document.createElement('small')
-    n.textContent=number(k)
-    const label=document.createElement('span')
-    label.dataset.t=name
-    stop.append(n,label)
-    stop.onclick=()=>{museum?.ride(k);canvas.focus()}
-    destinations.append(stop)
+    chooser.append(link)
   }
 }
 function locationChanged(state:LocationState,collection:Work[]){
@@ -551,8 +537,8 @@ async function start(){
     key:(midi:number,pan:number)=>{hush();wantSound();ambience.play(midi,.7,pan)}}
   if(spiral){
     const {startSpiral}=await import('./spiral')
-    tour=museum=await startSpiral(canvas,{...hooks,location:locationChanged},weather,withLift)
-    prepareStops(museum.order)
+    tour=museum=await startSpiral(canvas,{...hooks,location:locationChanged},weather,withTotem)
+    prepareRooms(museum.order)
     setLanguage()
   }else{
     const response=await fetch('/collection/'+(roomName==='sculpture'?'works':roomName)+'.json')

@@ -89,7 +89,7 @@ function contact(w:number,h:number,depth:number,x0:number,y0:number,flat:number,
   return g
 }
 
-export async function rampWorks(renderer:T.WebGLRenderer,compact:boolean,withLift:boolean){
+export async function rampWorks(renderer:T.WebGLRenderer,compact:boolean){
   const response=await fetch('/collection/ramp.json')
   if(!response.ok)throw Error(response.statusText)
   const list:Work[]=await response.json()
@@ -229,7 +229,7 @@ export async function rampWorks(renderer:T.WebGLRenderer,compact:boolean,withLif
     const base=height(a),k=Math.floor((p.y-base+.43)/(2*pitch)),up=p.y-base-k*2*pitch
     a+=k*turn
     if(a<0||a>end)return false
-    return up<-.03 || r<inner+.3 && up<1.03 && !(withLift && Math.abs(a-Math.round(a/pi)*pi)<.14)
+    return up<-.03 || r<inner+.3 && up<1.03
   }
   function clear(eye:T.Vector3,p:T.Vector3,inside?:Bay){
     if(inside){
