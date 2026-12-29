@@ -23,7 +23,7 @@ globalThis.location??=new URL('http://localhost/spirale.html')
 const vite=await createServer({root,logLevel:'error',appType:'custom',server:{middlewareMode:true,hmr:false,ws:false,watch:null}})
 try{
   const {masonry}=await vite.ssrLoadModule('/src/rotunda.ts')
-  const {atlas,rows,canopy,plaza,slant,oculus,column}=await vite.ssrLoadModule('/src/spiralLight.ts')
+  const {atlas,rows,canopy,plaza,slant,oculus,column,pole,foot,stand}=await vite.ssrLoadModule('/src/spiralLight.ts')
   const {end,height,inner,outer,roof,turn}=await vite.ssrLoadModule('/src/spiralPlan.ts')
   const {openings,charts,sills,lintel,...parts}=masonry(withTotem)
   // Where the wall gets taller: its column in the atlas, its height on both sides, the texels
@@ -31,6 +31,8 @@ try{
   const a=rows.wall[2], tall=[height(a+turn)-.43-height(a),roof-height(a)]
   const step={column:Math.round(column('wall',a)),tall,hidden:3}
   const manifest={atlas,rows,canopy,plaza,slant,oculus,openings,charts,step,
+    // The charts of the totem that go all the way round: their two ends are neighbours.
+    wraps:withTotem?[[pole,0],[foot,1],[stand,1]].map(([{x,y,width,height},axis])=>[x,y,width,height,axis]):[],
     lintel:{...lintel,column:column('band',end)},parts:{},
     // The columns of the ramp floor over each threshold, one for each texel across the opening.
     sills:sills.map(({chart,a,width,depth})=>({chart,width,depth,outer,reach:outer-inner,

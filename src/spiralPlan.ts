@@ -13,7 +13,7 @@ export const inner=7.8, outer=12.3, sill=outer+.68, pitch=3, eye=1.59
 export const end=(entries.length+3)*Math.PI, roof=pitch*(entries.length+4)+.5
 export const turn=Math.PI*2
 /** The totem in the middle of the void, on its round foot. 'from' is the angle where its first length starts. */
-export const totem={height:18,radius:1.07,foot:2.1,rise:.9,from:-2.29}
+export const totem={height:18,radius:1.07,foot:2.1,rise:1.8,from:-2.29}
 export const radial=(a:number)=>new V(Math.cos(a),0,-Math.sin(a))
 export const tangent=(a:number)=>radial(a+Math.PI/2)
 export const polar=(a:number,r:number,y=0)=>radial(a).multiplyScalar(r).setY(y)
@@ -21,14 +21,10 @@ export const angle=(p:V)=>Math.atan2(-p.z,p.x)
 export const wrap=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
 export const radius=(p:V)=>Math.hypot(p.x,p.z)
 
-// Integrate a constant slope with short eased transitions to level landings.
-export function height(a:number) {
-  if(a<=0) return 0
-  const stop=Math.round(a/Math.PI), d=a-stop*Math.PI
-  const x=Math.max(0,Math.abs(d)-.14), ease=.14
-  const run=x<ease ? x*x/(2*ease) : x-ease/2
-  return pitch*(stop+Math.sign(d)*run/(Math.PI-.42))
-}
+/** One constant slope from the plaza to the top: a true helix, without landings. */
+export const height=(a:number)=>pitch*Math.max(0,a)/Math.PI
+/** What separates the ramp from a level floor on the axis of an opening, 'span' metres beside it. */
+export const slip=(span:number)=>pitch/Math.PI*Math.asin(span/outer)
 
 export const bays=entries.map(({name,door},i)=>{
   const {room}=roomPlan(name)
@@ -43,6 +39,8 @@ export const bays=entries.map(({name,door},i)=>{
   const local=(p:V)=>p.clone().sub(origin).applyAxisAngle(up,-rot).add(edge)
   const depth=(p:V)=>p.dot(radial(a))-sill
   const span=(p:V)=>p.dot(tangent(a))
-  return {name,door,level,a,y,rot,edge,inward,world,local,depth,span,origin,room}
+  /** The floor on the way in. The stone of the threshold twists from the slope to the level of the room. */
+  const ground=(p:V)=>y+slip(Math.max(-outer,Math.min(outer,span(p))))*Math.max(0,Math.min(1,-depth(p)/(sill-outer)))
+  return {name,door,level,a,y,rot,edge,inward,world,local,depth,span,ground,origin,room}
 })
 export type Bay=typeof bays[number]

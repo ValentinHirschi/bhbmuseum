@@ -132,8 +132,35 @@ def terrazzo():
     relief("polish", height, polish, 78)
 
 
+def concrete():
+    """The foot of the totem: struck concrete with its air bubbles, then the same stone cut open."""
+    global RNG
+    RNG = np.random.default_rng(4417)
+    n = 1024  # 1.4 m, 1.4 mm a pixel.
+    y, x = np.mgrid[:n, :n].astype(np.float32)
+    holes = np.zeros((n, n), dtype=np.float32)
+    for low, high, count in [(.5, 1.1, 1500), (1.1, 2.2, 240), (2.2, 4.2, 26)]:
+        for cx, cy, r in zip(RNG.uniform(0, n, count), RNG.uniform(0, n, count), RNG.uniform(low, high, count)):
+            k = int(r + 3)
+            i, j = np.mgrid[int(cy) - k:int(cy) + k + 1, int(cx) - k:int(cx) + k + 1]
+            d = np.hypot(i - cy, (j - cx) * RNG.uniform(.8, 1.2))
+            spot = np.clip(r + .5 - d, 0, 1) * np.sqrt(np.clip(1.2 - (d / (r + .6)) ** 2, 0, 1))
+            at = i % n, j % n
+            holes[at] = np.maximum(holes[at], spot * min(r, 2.4))
+    cloud = .8 * field(n, 90) + .55 * field(n, 34) + .3 * field(n, 12)
+    skin = .5 * field(n, .8) + .4 * field(n, 2.4)
+    relief("concrete", .16 * skin + .5 * field(n, 26) - 1.5 * holes, .62 * unit(cloud) + .3 * skin - 1.5 * holes, 86)
+    # Cut with a point: pits, torn edges, the sand and the gravel of the mass.
+    marks = np.maximum(field(n, 2.2), .7 * field(n, 4.4) + .3)
+    grain = field(n, .75)
+    gravel = np.clip(field(n, 3.1) - 1.05, 0, 1) - .7 * np.clip(field(n, 2.3) - 1.5, 0, 1)
+    relief("cut", 1.5 * marks + .55 * grain + .8 * field(n, 9), .45 * marks + .55 * grain + 1.5 * gravel, 84)
+
+
 if __name__ == "__main__":
+    import sys
     OUT.mkdir(parents=True, exist_ok=True)
-    lime()
-    float_marks()
-    terrazzo()
+    # Without a name, all of them.
+    makers = dict(lime=lime, float=float_marks, terrazzo=terrazzo, concrete=concrete)
+    for name in sys.argv[1:] or makers:
+        makers[name]()

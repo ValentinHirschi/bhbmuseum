@@ -1,8 +1,9 @@
 import * as T from 'three'
 import {createSky} from './sky'
-import {bays,end,height,inner,outer,pitch,polar,radial,roof,sill,tangent,totem,turn} from './spiralPlan'
+import {bays,end,height,inner,outer,pitch,polar,radial,roof,sill,slip,tangent,totem,turn} from './spiralPlan'
 import type {Weather} from './weather'
 import {createTotem} from './totem'
+import {createPedestal} from './pedestal'
 import {Strips,deep,profile,type Corner,type Edge} from './strips'
 import {matter,matterUniforms} from './spiralMatter'
 import {atlas,band,canopy,column,daylight,daylightUniforms,crownTexel,floorRow,footTexel,glazing,lightWeather,loadLight,oculus,
@@ -55,17 +56,20 @@ const recess=.018, gapHeight=.022
 // The guard and the edge of the slab are one face that leans into the void as it rises.
 const lean=(y:number)=>inner-y*.13/1.07
 
-/** The foot of the totem. For the bake, a plain drum also stands for its pole. */
+/** The foot of the totem: its top and its side. For the bake, a plain drum also stands for the pole. */
 function pedestal(){
-  const {radius,foot,rise,height,from}=totem, stand=new Strips(), drums=new Strips(), n=96
+  const {radius,foot,rise,height,from}=totem, stand=new Strips(), side=new Strips(), drums=new Strips(), n=96
+  const hollow=(t:number):[number,number]=>{const [x,y]=footTexel(t,0);return [deep+x,y]}
   for(let i=0;i<n;i++){
     const [a,b]=[i,i+1].map(j=>from+j*turn/n)
-    stand.sweep(a,b,()=>profile([[.7,rise,.7],[foot,rise,foot,.01],[foot,rise-.012,foot]]),standTexel)
-    drums.sweep(a,b,()=>profile([[foot,rise,rise],[foot,0,0]]),footTexel)
+    stand.sweep(a,b,()=>profile([[.7,rise,.7],[foot-.012,rise,foot-.012],[foot,rise-.012,foot]]),standTexel)
+    side.sweep(a,b,()=>profile([[foot,rise-.012,rise],[foot,.012,0]]),footTexel)
+    // It stands on a fine shadow.
+    side.sweep(a,b,()=>profile([[foot,.012,0],[foot-.02,.012,0],[foot-.02,0,0]]),hollow)
     drums.sweep(a,b,()=>profile([[radius,rise+height,rise+height],[radius,rise,rise]]),poleTexel)
     drums.sweep(a,b,()=>profile([[0,rise+height,0],[radius,rise+height,radius]]),(t,r)=>crownTexel(r*Math.cos(t),-r*Math.sin(t)))
   }
-  return {stand,drums}
+  return {stand,side,drums}
 }
 
 /** All the masonry of the rotunda. tools/bake_rotunda.mjs reads the same strips. */
@@ -131,10 +135,12 @@ export function masonry(withTotem:boolean){
     }
     // On the last turn the tall wall continues up to the annular roof.
     const top=(t:number)=>(mid>end-turn ? roof : height(t+turn)-.43)-height(t)
-    const foot=gap?bay?.door.height??3:gapHeight
+    // The head of an opening is level, whatever the slope under it.
+    const foot=(t:number)=>gap?pitch*k+(bay?.door.height??3)-height(t):gapHeight
+    const free=.01+Math.max(...[a,b].map(t=>foot(t)/top(t)))
     wall.sweep(a,b,t=>{
-      const h=height(t), H=top(t), f0=foot/H
-      return profile([f0,...[.1,.5,.9].filter(f=>f>f0+.01),1].map(f=>[outer,h+f*H,wallRow(f)]))
+      const h=height(t), H=top(t)
+      return profile([foot(t)/H,...[.1,.5,.9].filter(f=>f>free),1].map(f=>[outer,h+f*H,wallRow(f)]))
     },texel('wall'))
     if(gap)continue
     ;(mid<0?ground:floor).sweep(a,b,t=>profile([[outer,height(t),0],[outer+recess,height(t),0]]),hollow,mid<0?undefined:slope)
@@ -165,6 +171,9 @@ export function masonry(withTotem:boolean){
     const depth=bay?sill:outer+.22, out=radial(k*pi), along=tangent(k*pi)
     const p=(s:number,d:number,rise:number)=>out.clone().multiplyScalar(d).addScaledVector(along,s).setY(y+rise)
     const face=(s:number)=>Math.sqrt(outer*outer-s*s)
+    // The threshold twists from the slope of the ramp to the level floor of its room. In a blind
+    // opening the slope runs on to the panel.
+    const deepEnd=(s:number)=>bay?0:slip(s)
     for(const rise of [0,h]){
       const [c0,,c2]=chart(32,14)
       if(!rise)sills.push({chart:[...c0,32,14],a:k*pi,width:w,depth})
@@ -172,15 +181,28 @@ export function masonry(withTotem:boolean){
       const at=(s:number,d:number):[number,number]=>[c0[0]+(s/w+.5)*32,c0[1]+(c2[1]-c0[1])*(d-face(w/2))/(depth-face(w/2))]
       for(let i=1;i<cuts.length;i++){
         const [s,S]=[cuts[i-1],cuts[i]]
-        ;(rise?wall:reveals).face([p(s,face(s),rise),p(S,face(S),rise),p(S,depth,rise),p(s,depth,rise)],
-          rise?up.clone().negate():up,[at(s,face(s)),at(S,face(S)),at(S,depth),at(s,depth)])
+        if(rise){
+          wall.face([p(s,face(s),rise),p(S,face(S),rise),p(S,depth,rise),p(s,depth,rise)],
+            up.clone().negate(),[at(s,face(s)),at(S,face(S)),at(S,depth),at(s,depth)])
+          continue
+        }
+        // Several rows, so that the twist stays smooth.
+        const parts=bay?6:1, q=(s:number,f:number)=>{
+          const d=T.MathUtils.lerp(face(s),depth,f)
+          return {d,p:p(s,d,T.MathUtils.lerp(slip(s),deepEnd(s),f))}
+        }
+        for(let j=0;j<parts;j++){
+          const [a,b,c,e]=[q(s,j/parts),q(S,j/parts),q(S,(j+1)/parts),q(s,(j+1)/parts)]
+          const n=new V().crossVectors(b.p.clone().sub(e.p),c.p.clone().sub(a.p)).normalize()
+          reveals.face([a.p,b.p,c.p,e.p],n.multiplyScalar(Math.sign(n.y)),[at(s,a.d),at(S,b.d),at(S,c.d),at(s,e.d)])
+        }
       }
     }
     for(const side of [-1,1]){
       const s=side*w/2
-      wall.face([p(s,face(s),0),p(s,depth,0),p(s,depth,h),p(s,face(s),h)],along.clone().multiplyScalar(-side),chart(12,40))
+      wall.face([p(s,face(s),slip(s)),p(s,depth,deepEnd(s)),p(s,depth,h),p(s,face(s),h)],along.clone().multiplyScalar(-side),chart(12,40))
     }
-    const panel=[p(-w/2,depth,0),p(w/2,depth,0),p(w/2,depth,h),p(-w/2,depth,h)]
+    const panel=[p(-w/2,depth,deepEnd(-w/2)),p(w/2,depth,deepEnd(w/2)),p(w/2,depth,h),p(-w/2,depth,h)]
     if(!bay)wall.face(panel,out.clone().negate(),chart(32,40))
     else openings.push({level:k,corners:panel.map(q=>q.toArray())})
   }
@@ -296,7 +318,7 @@ export function rotunda(withTotem:boolean){
   const cuts=parts.reveals.mesh(stone),shell=parts.wall.mesh(plaster),bars=parts.bars.mesh(plaster)
   scene.add(base,climb,ledge,cuts,shell,bars,panes,lid)
   const pole=withTotem?createTotem(uniforms):undefined
-  if(pole)scene.add(pole.group,parts.stand!.mesh(stone))
+  if(pole)scene.add(pole.group,createPedestal(uniforms,parts.stand!,parts.side!))
   let time=0
   function update(dt:number,w:Weather){
     time+=dt

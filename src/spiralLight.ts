@@ -21,8 +21,8 @@ export const plaza={x:4,y:356,size:288}, plazaReach=outer+.05
 export const canopy={x:304,y:356,width:512,height:80}
 export const small={x:304,y:452}
 /** The totem: height along x and angle along y for its pole, the other way round for its foot. */
-export const pole={x:824,y:360,width:900,height:64}, foot={x:1732,y:360,width:306,height:12}
-export const stand={x:1732,y:378,width:306,height:16}, crown={x:1732,y:400,size:32}
+export const pole={x:824,y:360,width:900,height:64}, foot={x:1732,y:360,width:306,height:22}
+export const stand={x:1732,y:388,width:306,height:16}, crown={x:1732,y:410,size:32}
 const share=(a:number)=>(a-totem.from)/turn
 export const poleTexel=(a:number,y:number):[number,number]=>[pole.x+pole.width*(y-totem.rise)/totem.height,pole.y+pole.height*share(a)]
 export const footTexel=(a:number,y:number):[number,number]=>[foot.x+foot.width*share(a),foot.y+foot.height*(1-y/totem.rise)]
@@ -124,11 +124,8 @@ export const daylight=/*glsl*/`
   // The stone of the floors, next to the white of the walls.
   const vec3 PALE=vec3(.80,.778,.74);
 
-  // The plan's ramp: level landings every half turn, eased slopes in between.
-  float climb(float a){
-    float stop=floor(a/PI+.5), d=a-stop*PI, x=max(0.,abs(d)-.14);
-    return a<=0.?0.:${n(pitch)}*(stop+sign(d)*(x<.14?x*x/.28:x-.07)/(PI-.42));
-  }
+  // The plan's ramp: one constant slope.
+  float climb(float a){return ${n(pitch)}/PI*max(0.,a);}
   /** The angle along the ramp of the turn just under a point. */
   float winding(vec2 p,float y){
     float a=atan(-p.y,p.x);
@@ -161,7 +158,7 @@ export const daylight=/*glsl*/`
     shade=max(shade,max(hides(ring,.03+.025*along,b),hides(abs(r-1.6),.07+.045*along,b)));
     lit*=1.-shade;
     #if defined(TOTEM) && !defined(SELF)
-      // The totem and its foot, as two upright drums.
+      // The totem and its foot, as two upright drums. SELF is for what they are made of.
       vec2 way2=normalize(SLANT);
       float ahead=-dot(site.xz,way2), aside=abs(site.x*way2.y-site.z*way2.x);
       for(int i=0;i<2;i++){
@@ -312,8 +309,8 @@ export const daylight=/*glsl*/`
       float part=fract((atan(-p.z,p.x)-FROM)/(2.*PI));
       vec2 at=i==0 ? vec2(${n(pole.x)}+clamp((p.y-RISE)/${n(totem.height)},0.,1.)*${n(pole.width)},${n(pole.y)}+part*${n(pole.height)})
         : vec2(${n(foot.x)}+part*${n(foot.width)},${n(foot.y)}+clamp(1.-p.y/RISE,0.,1.)*${n(foot.height)});
-      // Half ink, half paper: at this distance the drawing melts into one grey.
-      seen_=mix(seen_,vec4(seen(at/ATLAS,1.)*.24,1.),cover);
+      // Half ink, half paper: at this distance the drawing melts into one grey. The foot is concrete.
+      seen_=mix(seen_,vec4(seen(at/ATLAS,1.)*(i==0?.24:.3),1.),cover);
     }
     return seen_;
   }

@@ -43,7 +43,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     const b=nearest(), distance=Math.hypot(dx,dz)
     if(!distance)return 0
     const level=b && b.depth(p)>-1.22 && Math.abs(b.span(p))<b.door.width/2
-    const rise=p.y-eye-(a<0?0:level?b.y:height(a))
+    const rise=p.y-eye-(a<0?0:level?b.ground(p):height(a))
     const correction=steps(dx,dz)
     p.y+=rise*Math.exp(-2.4*distance)
     return correction
@@ -88,12 +88,13 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
             if(Math.abs(b.inward[axis])>.9 && b.depth(q)<.27 && Math.abs(b.span(q))<=half+.001)local[axis]=target[axis]
             if(obstacles(b).some(box=>gap(local,box)<Math.min(.3,gap(b.local(p),box))-.00001))local[axis]=old
           }
-          p.copy(b.world(local)).setY(b.y+eye)
+          p.copy(b.world(local))
+          p.setY(b.ground(p)+eye)
           a=b.a+wrap(angle(p)-b.a)
           continue
         }
         if(Math.abs(b.span(q))<=half+.001 && b.depth(q)>-1.22){
-          p.copy(q).setY(b.y+eye)
+          p.copy(q).setY(b.ground(q)+eye)
           a=b.a+wrap(angle(p)-b.a)
           continue
         }
@@ -309,7 +310,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
       else sequence(()=>plaza(dest,facing+pi/2,.55))
       return snap?0:.3+from.distanceTo(dest)/3
     }
-    const r=inner+.66, tilt=(at:number)=>Math.atan2(clamp(height(at)+eye,4.6,15.8)-height(at)-eye,r)
+    const r=inner+.66, tilt=(at:number)=>Math.atan2(clamp(height(at)+eye,5.5,16.7)-height(at)-eye,r)
     sequence(...snap?[]:exitSteps(),()=>{
       const from=radius(p),rise=p.y-height(a)
       animate(snap?0:.5+Math.abs(from-r)/2.4,t=>polar(a,lerp(from,r,t),height(a)+lerp(rise,eye,t)),a+pi/2,tilt(a))

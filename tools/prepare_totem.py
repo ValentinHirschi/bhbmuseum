@@ -3,19 +3,20 @@
 Prepares the totem of the rotunda from the cut-out photograph of the print, a drawing forty times
 taller than wide. Four lengths of it, side by side, are the unrolled surface of the pole: each one
 covers its own share of the turn. The outline of the drawing gives the pole its shape, so that no
-margin of paper is left. Writes public/totem (drawing and relief) and its two catalogue pictures.
+margin of paper is left. The foot is a block of concrete: some of the drawings are carved in it.
+Writes public/totem (drawing, relief and carving) and its two catalogue pictures.
 """
 import json, sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from scipy.ndimage import gaussian_filter1d, map_coordinates, median_filter
+from scipy.ndimage import distance_transform_edt, gaussian_filter, gaussian_filter1d, label, map_coordinates, median_filter
 Image.MAX_IMAGE_PIXELS = None
 
 root = Path(__file__).resolve().parents[1]
 # Metres, as in src/spiralPlan.ts: height of the pole, radius and height of its foot.
-HEIGHT, FOOT, FOOT_HEIGHT = 18., 2.1, .9
+HEIGHT, FOOT, FOOT_HEIGHT = 18., 2.1, 1.8
 # The drawing drifts sideways as it goes down, and the axis of the pole with it, a little more.
 SWAY = 1.6
 # Where the drawing changes width or is cut, on its left and right edges, in rows of the photograph.
@@ -27,11 +28,15 @@ lengths = [
     [(40166,40161),(52480,52480)]]
 # The outline is ragged past this row: hold its last width.
 LAST = 52290
-# Parts of the drawing that run around the foot: first and last row.
-frieze = [(1735,2560),(12866,13478),(19432,20108),(27262,28150),(4440,5470),(34275,35008),(21790,22590),(29022,29690),(7765,8392)]
+# Parts of the drawing carved around the foot: first and last row. Bold shapes, which a chisel can follow.
+frieze = [(7748,8925),(22620,23930),(12850,13880),(1165,2850),(3480,5735),(27275,28310),(34105,35035),(28760,29890)]
+# The turn where the first one starts, so that the hand and the moon look at the entrance.
+START = .97
+# Pixels around the foot. Millimetres: the plain borders, the depth of the black, of the grey, and the length of a bevel.
+ROUND, TOP, BOTTOM, DEEP, SHALLOW, BEVEL = 8192, 150, 170, 34., 7., 15.
 INK = 26/255
 # Pixels: width of a length of the drawing, rows for the whole height, rows of the sharp lower part.
-WIDE, TALL, NEAR, BAND, PAD = 1408, 13600, 3648, 720, 8
+WIDE, TALL, NEAR, PAD = 1408, 13600, 3648, 8
 
 def linear(v): return np.where(v<=.04045,v/12.92,((v+.055)/1.055)**2.4)
 def encoded(v): return np.where(v<=.0031308,v*12.92,1.055*np.maximum(v,1e-9)**(1/2.4)-.055)
@@ -117,6 +122,43 @@ def relief():
     return dict(centres=np.degrees(np.cumsum(angles)-angles/2).round(2).tolist(),
         down=down.round(4).tolist(),seams=seams.round(4).tolist(),radii=radii.round(4).tolist(),joins=joins.round(4).tolist(),axis=axis.round(4).tolist())
 
+def clean(mask, area):
+    """Without its specks and its pinholes."""
+    for flip in (False,True):
+        part, _ = label(mask^flip)
+        small = np.bincount(part.ravel())<area
+        small[0] = False
+        mask = mask^small[part]
+    return mask
+
+def carve(v):
+    """How deep the chisel goes for a part of the drawing, in millimetres: black is cut to the full depth,
+    down a bevel as steep in a line as on the edge of a large shape, and grey is only roughened."""
+    scale = 2000*np.pi*FOOT/ROUND
+    ink = np.clip((.80-v)/(.80-.17),0,1)
+    black = clean(gaussian_filter(ink,1.6)>.65,45)
+    black = gaussian_filter(black.astype(np.float32),1.7)>.5
+    inside = np.minimum(1,(distance_transform_edt(black)-.5).clip(0)*scale/BEVEL)
+    grey = clean((gaussian_filter(np.where(black,.5,ink),5)>.40)&~black,900)
+    grey = gaussian_filter(grey.astype(np.float32),2.6)
+    return np.maximum(DEEP*(1-(1-inside)**1.5),SHALLOW*np.clip(grey*1.6-.3,0,1))
+
+def shade(depth):
+    """The share of the skylight that still reaches each point, mostly from above."""
+    scale, share, total = 2000*np.pi*FOOT/ROUND, 0, 0
+    for k in range(20):
+        a = 2*np.pi*(k+.5)/20
+        weight, high = 1+.85*np.sin(a), 0
+        for d in (1.5,3,5,8,12,18,26,36):
+            x, y = round(d*np.cos(a)), round(d*np.sin(a))
+            other = np.roll(depth,(y,-x),(0,1))
+            high = np.maximum(high,(depth-other)/(scale*np.hypot(x,y)))
+        share = share+weight/(1+high**2)
+        total += weight
+    share = share/total
+    # What the walls of the cut send to one another.
+    return share/(1-.42*(1-share))
+
 def half(v):
     v = linear(v)
     return encoded((v[::2,::2]+v[1::2,::2]+v[::2,1::2]+v[1::2,1::2])/4)
@@ -139,41 +181,44 @@ if __name__ == '__main__':
     folder = root/'public/totem'
     folder.mkdir(parents=True,exist_ok=True)
     shape = relief()
-    around = 2*np.pi*FOOT*BAND/FOOT_HEIGHT
+    scale = ROUND/(2*np.pi*FOOT)
+    tall, top = round(FOOT_HEIGHT*scale), round(TOP/1000*scale)
+    band = tall-top-round(BOTTOM/1000*scale)
     parts = [((a,a),(b,b)) for a,b in frieze]
-    aspect = np.array([np.median((right-left)[a:b])/(b-a)*BAND for a,b in frieze])
-    print('frieze, stretched by',(around/aspect.sum()).round(3))
-    ends = np.rint(np.cumsum(aspect)/aspect.sum()*around).astype(int)
-    tasks = [(k,TALL,WIDE,7) for k in lengths]+[(p,BAND,int(b-a),4) for p,a,b in zip(parts,np.r_[0,ends],ends)]
+    widths = [round(np.median((right-left)[a:b])/(b-a)*band) for a,b in frieze]
+    gap = (ROUND-sum(widths))/len(widths)
+    print('carved motifs of',widths,'pixels,',round(gap/scale,3),'m apart')
+    tasks = [(k,TALL,WIDE,7) for k in lengths]+[(p,band,w,4) for p,w in zip(parts,widths)]
     # Forked workers share the photograph.
     import multiprocessing
     with ProcessPoolExecutor(4,mp_context=multiprocessing.get_context('fork')) as pool:
         results = list(pool.map(unroll,tasks))
-    poles, band = results[:4], np.concatenate(results[4:],axis=1)
-    # A hand-drawn line closes the frieze above and below.
-    rng = np.random.default_rng(3)
-    for side in (1,-1):
-        edge = 15+gaussian_filter1d(rng.normal(size=band.shape[1]),12)*9+rng.normal(size=band.shape[1])*.8
-        cover = np.clip(edge[None]-np.arange(28)[:,None],0,1)
-        rows = slice(0,28) if side>0 else slice(-1,-29,-1)
-        band[rows] = band[rows]*(1-cover)+INK*cover
+    poles, depth, x = results[:4], np.zeros((tall,ROUND),np.float32), START*ROUND+gap/2
+    for part, w in zip(results[4:],widths):
+        # A plain margin around each one, so that its cut ends on an edge of its own.
+        block = np.zeros((tall,w+8),np.float32)
+        block[top:top+band,4:-4] = carve(np.pad(part,8,constant_values=1))[8:-8,8:-8]
+        at = np.arange(round(x)-4,round(x)+w+4)%ROUND
+        depth[:,at] = np.maximum(depth[:,at],block)
+        x += w+gap
     whole = np.concatenate([framed(half(p)) for p in poles],axis=1)
-    cut = -(-band.shape[1]//8)*4
-    rows = [framed(np.pad(b,((0,0),(0,cut-b.shape[1])),mode='edge')) for b in (band[:,:cut],band[:,cut:])]
     low = np.concatenate([framed(p[-NEAR:]) for p in poles],axis=1)
-    sheet = np.full((low.shape[0]+sum(r.shape[0] for r in rows),max(low.shape[1],rows[0].shape[1])),INK,np.float32)
-    sheet[:low.shape[0],:low.shape[1]] = low
-    y = low.shape[0]
+    # The last rows are plain ink, for the faces that nobody drew.
+    sheet = np.pad(low,((0,32),(0,0)),constant_values=INK)
     shape['pictures'] = dict(whole=[whole.shape[1],whole.shape[0]],near=[sheet.shape[1],sheet.shape[0]],wide=WIDE//2,tall=TALL//2,pad=PAD,
-        sharp=NEAR/TALL,low=[WIDE,NEAR],band=dict(rows=[y+PAD,y+rows[0].shape[0]+PAD],height=BAND,half=cut,length=band.shape[1]))
-    for r in rows:
-        sheet[y:y+r.shape[0],:r.shape[1]] = r
-        y += r.shape[0]
+        sharp=NEAR/TALL,low=[WIDE,NEAR])
     even = lambda v: v[:v.shape[0]//2*2,:v.shape[1]//2*2]
     save(whole,folder/'whole.webp',84)
     save(sheet,folder/'near.webp',80)
     save(half(even(whole)),folder/'whole-small.webp',84)
     save(half(even(sheet)),folder/'near-small.webp',80)
+    for name, k in (('',1),('-small',2)):
+        # The first one without loss: the light reads its slopes.
+        for picture, kind in ((1-depth/DEEP,'carving'),(shade(depth),'shade')):
+            picture = picture[:tall//2*2].reshape(tall//2*2//k,k,ROUND//k,k).mean(axis=(1,3))
+            path = folder/f'{kind}{name}.webp'
+            Image.fromarray(np.rint(np.clip(picture,0,1)*255).astype(np.uint8)).save(path,method=6,**(dict(lossless=True) if kind=='carving' else dict(quality=88)))
+            print(path.relative_to(root),picture.shape[1],'×',picture.shape[0],f'{path.stat().st_size/1e6:.2f} MB')
     (folder/'relief.json').write_text(json.dumps(shape,separators=(',',':')))
     # The catalogue shows the unrolled surface.
     flat = np.concatenate([half(p) for p in poles],axis=1)

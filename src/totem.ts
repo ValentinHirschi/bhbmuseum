@@ -1,5 +1,5 @@
 import * as T from 'three'
-import {crownTexel,daylight,footTexel,poleTexel,type daylightUniforms} from './spiralLight'
+import {crownTexel,daylight,poleTexel,type daylightUniforms} from './spiralLight'
 import {radial,tangent,totem,turn} from './spiralPlan'
 import {spotUniforms} from './spiralSpots'
 import {Strips} from './strips'
@@ -20,8 +20,7 @@ type Relief={
   /** The sway of the axis, sideways to the first length and to the second. */
   axis:number[][]
   centres:number[]
-  pictures:{whole:[number,number]; near:[number,number]; wide:number; tall:number; pad:number; sharp:number; low:[number,number]
-    band:{rows:[number,number]; height:number; half:number; length:number}}
+  pictures:{whole:[number,number]; near:[number,number]; wide:number; tall:number; pad:number; sharp:number; low:[number,number]}
 }
 export const totemWork:Work={code:'2026-442',title:'Totem',year:'2026',id:450,kind:'Livre',medium:'',support:'papier',detail:'',dimensions:'10 m × 36 cm',
   width:2.4,height:5.8,ratio:.41}
@@ -121,10 +120,10 @@ function average(renderer:T.WebGLRenderer,map:T.Texture){
 
 type Point={p:T.Vector3; n:T.Vector3; uv:[number,number]; texel:[number,number]; above?:[number,number]}
 
-/** The surfaces of the pole and of its foot: those drawn from the whole picture, those from the sharp one. */
+/** The surfaces of the pole: those drawn from the whole picture, those from the sharp one. */
 function carve(relief:Relief){
-  const {down,seams,radii,joins,axis,centres,pictures:{whole,near,wide,tall,pad,sharp,low,band}}=relief
-  const {height,rise,from,foot}=totem, top=rise+height, last=down.length-1
+  const {down,seams,radii,joins,axis,centres,pictures:{whole,near,wide,tall,pad,sharp,low}}=relief
+  const {height,rise,from}=totem, top=rise+height, last=down.length-1
   const upper=new Strips(), lower=new Strips(), eaves=new Map<Strips,number[]>([[upper,[]],[lower,[]]])
   const up=new T.Vector3(0,1,0)
   const first=from+T.MathUtils.degToRad(centres[0])
@@ -144,8 +143,8 @@ function carve(relief:Relief){
     for(const q of corners)add(part,q)
     part.indices.push(i,i+1,i+2,i,i+2,i+3)
   }
-  // Plain ink, from the unused corner of the sharp picture.
-  const ink:[number,number]=[1-20/near[0],1-(band.rows[0]+band.height/2)/near[1]]
+  // Plain ink, from the last rows of the sharp picture.
+  const ink:[number,number]=[.5,12/near[1]]
   const cells=18, split=down.findIndex(d=>d>height*(1-sharp)+.03)
   for(let i=0;i<4;i++){
     const r=radii[i]
@@ -200,21 +199,6 @@ function carve(relief:Relief){
       const [a,b,hub]=[on(i,k/cells,0),on(i,(k+1)/cells,0),at(0,0,0)].map((p):Point=>({p,n:up,uv:ink,texel:crownTexel(p.x,p.z)}))
       quad(lower,[hub,a,b,b])
     }
-  }
-  // The frieze around the foot, above a fine dark joint.
-  const joint=.02, slices=[...Array.from({length:97},(_,i)=>i/96),band.half/band.length].sort((a,b)=>a-b)
-  for(let k=1;k<slices.length;k++){
-    const [f,F]=[slices[k-1],slices[k]]
-    if(F-f<1e-6)continue
-    const second=(f+F)/2>band.half/band.length?1:0
-    const side=(f:number,y:number):Point=>{
-      const a=from+f*turn, t=(y-joint)/(rise-joint)
-      return {p:radial(a).multiplyScalar(foot).setY(y),n:radial(a),texel:footTexel(a,y),
-        uv:[(pad+f*band.length-second*band.half)/near[0],1-(band.rows[second]+(1-t)*band.height)/near[1]]}
-    }
-    quad(lower,[side(f,joint),side(F,joint),side(F,rise-.011),side(f,rise-.011)])
-    const under=(f:number,y:number):Point=>({...side(f,y),p:radial(from+f*turn).multiplyScalar(foot-.02).setY(y),uv:ink})
-    quad(lower,[under(f,0),under(F,0),under(F,joint+.01),under(f,joint+.01)])
   }
   return {upper,lower,eaves}
 }

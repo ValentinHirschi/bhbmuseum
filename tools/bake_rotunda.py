@@ -58,8 +58,9 @@ def bake_all():
     stone = material('Stone',(.66,.645,.615))
     # The totem, half ink and half paper.
     drawing = material('Drawing',(.26,.255,.243))
-    coats = (plaster,stone,drawing)
-    coat_of = dict(floor=1,ground=1,reveals=1,stand=1,drums=2)
+    concrete = material('Concrete',(.31,.305,.295))
+    coats = (plaster,stone,drawing,concrete)
+    coat_of = dict(floor=1,ground=1,reveals=1,drums=2,stand=3,side=3)
 
     points, normals, texels, faces, owner = [], [], [], [], []
     base = 0
@@ -352,6 +353,21 @@ def join(light):
     chart *= 1+(soffit/np.maximum(chart[0],1e-5)-1)[None]*ease(np.arange(h)/h)[:,None]
     light[y-2:y+h+2,x-2:x+w+2] = np.pad(chart.copy(),((2,2),(2,2),(0,0)),mode='edge')
 
+def around(image, k):
+    """One light where a chart that goes all the way round meets its own beginning."""
+    for x,y,w,h,axis in plan['wraps']:
+        x, y, w, h = x//k, y//k, w//k, h//k
+        size, pad = (h,w)[axis], 8//k
+        wide = image[y-pad:y+h+pad] if axis == 0 else image[:,x-pad:x+w+pad]
+        strip = wide[:,x:x+w].swapaxes(0,1) if axis == 0 else wide[y:y+h]
+        ring = strip[:,pad:pad+size]
+        first, last = ring[:,:1].copy(), ring[:,-1:].copy()
+        shared, reach = (first+last)/2, max(2,size//6)
+        fade = ease((np.arange(size)+.5)/reach)[None]
+        ring *= 1+(shared/np.maximum(first,1e-5)-1)*fade
+        ring *= 1+(shared/np.maximum(last,1e-5)-1)*fade[:,::-1]
+        strip[:,:pad], strip[:,pad+size:] = ring[:,-pad:].copy(), ring[:,:pad].copy()
+
 def encode():
     maps = {}
     for name in ('sky','sun'):
@@ -400,12 +416,15 @@ def encode():
             clean = soften(fill(source[box],sure[box]),sigma,sigma)
             light[y-2:y+h+2,x-2:x+w+2] = np.pad(clean,((2,2),(2,2),(0,0)),mode='edge')
         join(light)
+        around(light,1)
         maps[name] = light
         preview(maps[name],name)
     lean = [np.load(work/f'lean{k}.npy') for k in range(3)]
     known = lean[0][...,3]>.5
     side, high = (fill(np.load(work/f'{k}.npy')[...,:3]*2-1,known) for k in ('side','high'))
     level = [soften(fill(l[...,:1],known),1.2,.6) for l in lean]
+    for l in level:
+        around(l,4)
     mean = np.maximum(sum(level)/3,1e-4)
     gain = 2/3/math.sin(math.radians(35))
     across = sum(l*math.cos(k*math.tau/3) for k,l in enumerate(level))*gain/mean

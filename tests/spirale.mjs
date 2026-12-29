@@ -88,6 +88,32 @@ try {
   })
   assert.deepEqual(round,[])
   await page.emulateMedia({reducedMotion:'reduce'})
+  // The ramp is one constant slope, past the openings too. On the way in, the threshold makes up
+  // for it without a step, wherever one crosses it.
+  const rises=await page.evaluate(()=>{
+    const {walk,camera,rooms}=spirale,p=camera.position,faults=[]
+    for(let a=.05;a<21.9;a+=.05){walk.position(a,10,0,0);if(Math.abs(p.y-1.59-3*a/Math.PI)>1e-6)faults.push(['slope',a])}
+    const canvas=document.getElementById('gallery'),key=type=>canvas.dispatchEvent(new KeyboardEvent(type,{key:'z',bubbles:true}))
+    for(const {b} of rooms)for(const side of [-.5,0,.5]){
+      const a=b.a+side*(b.door.width-.7)/12.3
+      walk.position(a,11,0,0)
+      camera.rotation.set(0,b.a-Math.PI/2,0,'YXZ')
+      walk.controls.sync()
+      let last=p.clone(),steep=0
+      key('keydown')
+      for(let i=0;i<150&&b.depth(p)<.4;i++){
+        walk.update(1/60)
+        const run=Math.hypot(p.x-last.x,p.z-last.z)
+        if(run>.001)steep=Math.max(steep,Math.abs(p.y-last.y)/run)
+        last=p.clone()
+      }
+      key('keyup')
+      for(let i=0;i<50;i++)walk.update(1/60)
+      if(b.depth(p)<.2||steep>.25||Math.abs(p.y-1.59-b.y)>.004)faults.push([b.name,side,steep,b.depth(p),p.y-1.59-b.y])
+    }
+    return faults
+  })
+  assert.deepEqual(rises,[])
   console.log('ok walls, threshold and parapet')
   for(const name of ['garden','sculpture','music','jewel']){
     await page.click('#rooms')
