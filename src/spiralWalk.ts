@@ -7,6 +7,8 @@ import {angle, bays, end, eye, height, inner, outer, polar, radius, sill, tangen
 const V=T.Vector3, pi=Math.PI, {clamp,degToRad,lerp,smoothstep}=T.MathUtils
 const reduced=matchMedia('(prefers-reduced-motion:reduce)')
 const lane=(inner+outer)/2, minimum=inner+.61, maximum=outer-.29
+// The nearest the eye may come to a floor. The lowest view, over the cello, stays above it.
+const lowest=1.2
 // The round foot of the totem, as three overlapping boxes for the paths across the plaza.
 const around=totem.foot+.3
 const drum=[[2.05,.87],[1.5,1.5],[.87,2.05]].map(([x,z])=>({minX:-x,maxX:x,minZ:-z,maxZ:z}))
@@ -30,6 +32,12 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     const b=nearest()
     return b && b.depth(p)>0?b:undefined
   }
+  /** The floor under the visitor: the plaza, a room up to its walls, its threshold, or the ramp. */
+  function ground(){
+    if(a<0)return 0
+    const b=nearest(), depth=b?b.depth(p):-1
+    return b && (depth>=0 || depth>-1.22 && Math.abs(b.span(p))<b.door.width/2) ? b.ground(p) : height(a)
+  }
   const landing=()=> inside()?.level ?? (a<0 ? 0 : Math.abs(a/pi-Math.round(a/pi))<.087 && nearest() ? nearest().level : -1)
   const bounds=(b:Bay)=>({minX:-b.room.x,maxX:b.room.x,minZ:-b.room.z,maxZ:b.room.z})
   const obstacles=(b:Bay)=>rooms[b.level-1].obstacles
@@ -40,12 +48,11 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
   }
   /** The eye returns to its usual height within a few steps of a work hung higher or lower. */
   function slide(dx:number,dz:number){
-    const b=nearest(), distance=Math.hypot(dx,dz)
+    const distance=Math.hypot(dx,dz)
     if(!distance)return 0
-    const level=b && b.depth(p)>-1.22 && Math.abs(b.span(p))<b.door.width/2
-    const rise=p.y-eye-(a<0?0:level?b.ground(p):height(a))
+    const rise=p.y-eye-ground()
     const correction=steps(dx,dz)
-    p.y+=rise*Math.exp(-2.4*distance)
+    p.y=ground()+eye+rise*Math.exp(-2.4*distance)
     return correction
   }
   function steps(dx:number,dz:number){
@@ -349,6 +356,8 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
       animation.advance(t*t*(3-2*t))
       if(t>=1)advance()
     }else controls.update(dt)
+    // Every floor is solid, whatever brought the visitor here.
+    p.y=Math.max(p.y,ground()+lowest)
   }
   function position(at:number,r:number,yaw:number,tilt:number){
     reset()
@@ -357,7 +366,7 @@ export function circulation(camera:T.PerspectiveCamera,canvas:HTMLCanvasElement,
     camera.rotation.set(tilt,yaw,0,'YXZ')
     controls.sync()
   }
-  return {controls,update,stop,climb,leave,rampTo,visit,groundTo,enter,floor,shortcut,admire,atDoor,inside,landing,position,opening,
+  return {controls,update,ground,stop,climb,leave,rampTo,visit,groundTo,enter,floor,shortcut,admire,atDoor,inside,landing,position,opening,
     get a(){return a},
     get moving(){return !!animation||controls.moving()}}
 }

@@ -115,6 +115,58 @@ try {
   })
   assert.deepEqual(rises,[])
   console.log('ok walls, threshold and parapet')
+  // Every floor carries the visitor. Walk all over the plaza, the ramp, the thresholds and the
+  // rooms, then click around: the eye stays at its height over the stone that is really drawn there.
+  const falls=await page.evaluate(()=>{
+    const {walk,camera,rooms,building,ray}=spirale,p=camera.position,faults=[],eye=1.59
+    const canvas=document.getElementById('gallery'),keys=['z','s','q','d']
+    const key=(type,key)=>canvas.dispatchEvent(new KeyboardEvent(type,{key,bubbles:true}))
+    const down=p.clone().set(0,-1,0)
+    const stone=()=>{
+      const b=walk.inside()
+      if(b)return b.y
+      ray.set(p,down)
+      return ray.intersectObjects([building.base,building.climb,building.cuts],false)[0]?.point.y??-99
+    }
+    let seen=0
+    const check=(where,low=eye-.02)=>{
+      const rise=p.y-stone()
+      seen++
+      if(rise<low||rise>eye+.02)faults.push([where,+rise.toFixed(2),...p.toArray().map(v=>+v.toFixed(1))])
+    }
+    const roam=(where,start)=>{
+      for(let i=0;i<12;i++){
+        start(i)
+        camera.rotation.set(0,i*Math.PI/6+.1,0,'YXZ')
+        walk.controls.sync()
+        const k=keys[i%4]
+        key('keydown',k)
+        for(let n=0;n<260;n++){walk.update(1/60);if(n%5===0)check(where)}
+        key('keyup',k)
+        for(let n=0;n<50;n++)walk.update(1/60)
+        check(where)
+      }
+    }
+    roam('plaza',()=>walk.shortcut())
+    for(let a=.3;a<21.9;a+=1.2)roam('ramp '+a.toFixed(1),()=>walk.position(a,10,0,0))
+    for(const {b,R} of rooms){
+      roam(b.name,i=>{
+        walk.shortcut(b)
+        walk.enter(b,b.edge.clone().addScaledVector(b.inward,i%2?1.2:2.4).setY(eye))
+        walk.update(1/60)
+      })
+      // Clicks all over the floor of the room.
+      for(let i=0;i<25;i++){
+        walk.floor(b,b.world(p.clone().set((i%5-2)*R.x*.45,0,(Math.floor(i/5)-2)*R.z*.45)))
+        for(let n=0;n<4;n++)walk.update(1/60)
+        check(b.name+' click')
+      }
+    }
+    return {seen,faults:faults.slice(0,12),count:faults.length}
+  })
+  assert.ok(falls.seen>5000)
+  assert.deepEqual(falls.faults,[],JSON.stringify(falls))
+  console.log('ok floors')
   for(const name of ['garden','sculpture','music','jewel']){
     await page.click('#rooms')
     await page.click('#'+name+'-link')

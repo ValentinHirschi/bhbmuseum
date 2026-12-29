@@ -405,7 +405,7 @@ export async function startSpiral(canvas:HTMLCanvasElement,hooks:Hooks,initial:W
   requestAnimationFrame(draw)
   // Reproducible camera positions and whole-frame counters for the comparison run.
   if(new URLSearchParams(location.search).has('mesures')){
-    Object.assign(window,{spirale:{camera,view,walk,rooms,ramp,building,visible,render,
+    Object.assign(window,{spirale:{camera,view,walk,rooms,ramp,building,ray,visible,render,
       measure(value:boolean){force=value},
       stats:()=>({calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,rooms:[...visible].map(r=>r.b.name),works:ramp.drawn,textures:renderer.info.memory.textures})}})
   }
